@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// 勉強手帳: 正誤トレーナー・長文マイニング・スタディガチャを1つに合わせたアプリ。
+/// 単語カード: 正誤トレーナーと長文マイニングを1つに合わせたアプリ。
 /// 保存形式は各単体アプリのまま（問題集は Documents/SeigoTrainerSets、
-/// ガチャは studygacha-state.json、マイニングは mining.json）なので、
+/// マイニングは mining.json、勉強記録は study-records.json）なので、
 /// 単体版のバックアップやCSVはそのまま読み込める。
 enum LedgerTab: Int {
     case today = 0
     case sets = 1
     case mining = 2
     case record = 3
-    case gacha = 4
 }
 
 /// タブ切り替えと「今日」から問題集を直接開くためのルーター
@@ -28,7 +27,7 @@ final class LedgerRouter: ObservableObject {
 struct StudyLedgerApp: App {
     @StateObject private var setStore = SetStore()
     @StateObject private var miningStore = MiningStore()
-    @StateObject private var gameStore = GameStore()
+    @StateObject private var studyStore = StudyStore()
     @StateObject private var router = LedgerRouter()
 
     var body: some Scene {
@@ -46,39 +45,12 @@ struct StudyLedgerApp: App {
                 RecordView()
                     .tabItem { Label("記録", systemImage: "timer") }
                     .tag(LedgerTab.record.rawValue)
-                GachaRootView()
-                    .tabItem { Label("ガチャ", systemImage: "gift") }
-                    .tag(LedgerTab.gacha.rawValue)
             }
             .environmentObject(setStore)
             .environmentObject(miningStore)
-            .environmentObject(gameStore)
+            .environmentObject(studyStore)
             .environmentObject(router)
             .tint(Theme.accent)
-        }
-    }
-}
-
-/// ガチャとバッジ図鑑を1タブに収める。普段使うガチャを先に出す。
-struct GachaRootView: View {
-    @State private var segment = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("表示", selection: $segment) {
-                Text("ガチャ").tag(0)
-                Text("バッジ図鑑").tag(1)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Theme.spaceM)
-            .padding(.vertical, Theme.spaceS)
-            .background(Theme.pageBackground)
-
-            if segment == 0 {
-                GachaView()
-            } else {
-                CollectionView()
-            }
         }
     }
 }

@@ -6,10 +6,10 @@ import Charts
 struct TodayView: View {
     @EnvironmentObject private var setStore: SetStore
     @EnvironmentObject private var miningStore: MiningStore
-    @EnvironmentObject private var gameStore: GameStore
+    @EnvironmentObject private var studyStore: StudyStore
     @EnvironmentObject private var router: LedgerRouter
 
-    @State private var earn: EarnResult? = nil
+    @State private var recorded: RecordResult? = nil
     @State private var showAddToSet = false
     @State private var addedNotice: String? = nil
     @State private var savedSession: SavedQuizSession? = nil
@@ -38,8 +38,8 @@ struct TodayView: View {
             .onAppear {
                 savedSession = QuizSessionStore.load()
             }
-            .sheet(item: $earn) { result in
-                EarnSheet(result: result)
+            .sheet(item: $recorded) { result in
+                RecordSheet(result: result)
             }
             .sheet(isPresented: $showAddToSet) {
                 AddCardsToSetView { notice in
@@ -70,7 +70,7 @@ struct TodayView: View {
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: Theme.spaceM) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(SFmt.minutes(gameStore.todayMinutes))
+                    Text(SFmt.minutes(studyStore.todayMinutes))
                         .font(.largeTitle.weight(.semibold))
                         .monospacedDigit()
                     Text("今日の勉強")
@@ -78,26 +78,23 @@ struct TodayView: View {
                         .foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(gameStore.currentStreak)日")
+                    Text("\(studyStore.currentStreak)日")
                         .font(.title2.weight(.semibold))
                         .monospacedDigit()
                     Text("連続")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(SFmt.minutes(studyStore.state.totalMinutes))
+                        .font(.title2.weight(.semibold))
+                        .monospacedDigit()
+                    Text("累計")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
-                CoinBadge(amount: gameStore.state.coins)
             }
-            HStack(spacing: Theme.spaceS) {
-                Text("Lv.\(gameStore.level) \(gameStore.levelTitle)")
-                    .font(.subheadline.weight(.semibold))
-                Text("次のレベルまであと\(gameStore.minutesToNextLevel)分")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            ProgressView(value: gameStore.levelProgress)
-                .tint(Theme.accent)
         }
     }
 
@@ -114,18 +111,18 @@ struct TodayView: View {
         Card {
             VStack(alignment: .leading, spacing: Theme.spaceM) {
                 SectionLabel(title: "勉強タイマー",
-                             detail: gameStore.timerRunning ? "計測中" : nil)
+                             detail: studyStore.timerRunning ? "計測中" : nil)
                 subjectChips
                 HStack(alignment: .center, spacing: Theme.spaceM) {
                     TimelineView(.periodic(from: Date(), by: 1)) { context in
-                        Text(SFmt.clock(seconds: gameStore.timerElapsed(now: context.date)))
+                        Text(SFmt.clock(seconds: studyStore.timerElapsed(now: context.date)))
                             .font(.system(size: 40, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                     }
                     Spacer()
                     timerButtons
                 }
-                Text("終わったら記録すると、分数ぶんのコインが入ります。手入力や履歴は記録タブにあります。")
+                Text("終わったら記録すると、今日の勉強時間と連続日数に加わります。手入力や履歴は記録タブにあります。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -136,9 +133,9 @@ struct TodayView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.spaceS) {
                 ForEach(Subjects.all, id: \.self) { subject in
-                    let selected = gameStore.timerSubject == subject
+                    let selected = studyStore.timerSubject == subject
                     Button {
-                        gameStore.timerSubject = subject
+                        studyStore.timerSubject = subject
                     } label: {
                         Text(subject)
                             .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -158,18 +155,18 @@ struct TodayView: View {
 
     @ViewBuilder
     private var timerButtons: some View {
-        if gameStore.timerRunning {
+        if studyStore.timerRunning {
             HStack(spacing: Theme.spaceS) {
-                Button("一時停止") { gameStore.timerPause() }
+                Button("一時停止") { studyStore.timerPause() }
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
                 Button("終わって記録") { finishTimer() }
                     .primaryButton()
                     .frame(minHeight: 44)
             }
-        } else if gameStore.timerElapsed(now: Date()) > 0 {
+        } else if studyStore.timerElapsed(now: Date()) > 0 {
             HStack(spacing: Theme.spaceS) {
-                Button("再開") { gameStore.timerStart() }
+                Button("再開") { studyStore.timerStart() }
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
                 Button("終わって記録") { finishTimer() }
@@ -178,7 +175,7 @@ struct TodayView: View {
             }
         } else {
             Button {
-                gameStore.timerStart()
+                studyStore.timerStart()
             } label: {
                 Label("勉強を始める", systemImage: "play.fill")
                     .frame(minHeight: 44)
@@ -188,8 +185,8 @@ struct TodayView: View {
     }
 
     private func finishTimer() {
-        if let result = gameStore.timerFinish(subject: gameStore.timerSubject) {
-            earn = result
+        if let result = studyStore.timerFinish(subject: studyStore.timerSubject) {
+            recorded = result
         }
     }
 
@@ -323,7 +320,7 @@ struct TodayView: View {
         Card {
             VStack(alignment: .leading, spacing: Theme.spaceS) {
                 SectionLabel(title: "最近7日の勉強時間")
-                Chart(gameStore.last7Days, id: \.date) { day in
+                Chart(studyStore.last7Days, id: \.date) { day in
                     BarMark(
                         x: .value("曜日", weekdayLabel(day.date)),
                         y: .value("分", day.minutes)
@@ -336,7 +333,7 @@ struct TodayView: View {
                 }
                 .chartYAxisLabel("分")
                 .frame(height: 140)
-                Text("朱色は今日です。累計は\(SFmt.minutes(gameStore.state.totalMinutes))、ガチャは\(gameStore.state.totalPulls)回引いています。")
+                Text("朱色は今日です。累計は\(SFmt.minutes(studyStore.state.totalMinutes))です。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
