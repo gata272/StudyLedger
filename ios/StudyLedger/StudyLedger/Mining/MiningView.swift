@@ -1,4 +1,5 @@
 import SwiftUI
+import Translation
 
 // MARK: - 原形化
 
@@ -252,6 +253,11 @@ struct MiningView: View {
     @State private var lastDeleted: (card: MiningCard, index: Int)? = nil
     @State private var undoTask: Task<Void, Never>? = nil
     @State private var exportFailed = false
+    @AppStorage("mining.autoTranslate") private var autoTranslate = true
+    /// 翻訳待ちの原形（先頭が処理中）。カードごとの進捗表示にも使う。
+    @State private var pendingTranslations: [String] = []
+    @State private var failedTranslations: Set<String> = []
+    @State private var translationCache: [String: String] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var chipHitHeight: CGFloat = 44
 
@@ -271,6 +277,7 @@ struct MiningView: View {
                 .padding(Theme.spaceM)
             }
             .background(Theme.pageBackground)
+            .background { translationRunner }
             .navigationTitle("長文マイニング")
             .overlay(alignment: .bottom) { undoBar }
             .sheet(item: $shareItem) { item in
@@ -294,6 +301,53 @@ struct MiningView: View {
             } message: {
                 Text("空き容量を確かめて、もう一度「CSVファイルとして書き出す」を押してください。カードはそのまま残っています。")
             }
+        }
+    }
+
+    // MARK: 自動翻訳（iOS標準の端末内翻訳）
+
+    @ViewBuilder
+    private var translationRunner: some View {
+        if #available(iOS 18, *) {
+            TranslationRunner(
+                pending: $pendingTranslations,
+                onTranslated: { lemma, text in applyTranslation(lemma: lemma, text: text) },
+                onFailed: { lemma in failedTranslations.insert(lemma) }
+            )
+        }
+    }
+
+    /// 意味が空のカードについて、原形の日本語訳を自動取得する。
+    private func requestTranslation(for lemma: String) {
+        guard autoTranslate, #available(iOS 18, *) else { return }
+        let key = lemma.lowercased()
+        guard !key.isEmpty else { return }
+        if let cached = translationCache[key] {
+            applyTranslation(lemma: lemma, text: cached)
+            return
+        }
+        failedTranslations.remove(lemma)
+        if !pendingTranslations.contains(lemma) {
+            pendingTranslations.append(lemma)
+        }
+    }
+
+    private func applyTranslation(lemma: String, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            failedTranslations.insert(lemma)
+            return
+        }
+        translationCache[lemma.lowercased()] = trimmed
+        // すでに意味が入っているカードや、原形を直したカードは上書きしない。
+        guard let index = store.cards.firstIndex(where: { $0.lemma == lemma }),
+              store.cards[index].meaning.isEmpty else { return }
+        store.cards[index].meaning = trimmed
+    }
+
+    private func requestTranslationsForEmptyCards() {
+        for card in store.cards where card.meaning.isEmpty {
+            requestTranslation(for: card.lemma)
         }
     }
 
@@ -407,6 +461,18 @@ struct MiningView: View {
                 .font(.subheadline)
                 .tint(Theme.accent)
                 .frame(minHeight: 44)
+            Toggle("カードに日本語訳を自動入力", isOn: $autoTranslate)
+                .font(.subheadline)
+                .tint(Theme.accent)
+                .frame(minHeight: 44)
+                .onChange(of: autoTranslate) { _, isOn in
+                    if isOn { requestTranslationsForEmptyCards() }
+                }
+            if #unavailable(iOS 18) {
+                Text("自動翻訳はiOS 18以降で使えます。意味は手入力してください。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -416,11 +482,15 @@ struct MiningView: View {
         let isKnown = store.knownWords.contains(lemma)
         let isUnknown = !isSelected && !isKnown
         return Button {
+            let wasSelected = isSelected
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 switch mode {
                 case .unknown: store.toggle(word: token.word, sentence: token.sentence)
                 case .known: store.toggleKnown(word: token.word)
                 }
+            }
+            if mode == .unknown, !wasSelected {
+                requestTranslation(for: lemma)
             }
         } label: {
             Text(token.word)
@@ -475,6 +545,27 @@ struct MiningView: View {
                         }
                         TextField("意味の例: 〜を弱める", text: $card.meaning)
                             .textFieldStyle(.roundedBorder)
+                        if card.meaning.isEmpty, pendingTranslations.contains(card.lemma) {
+                            HStack(spacing: Theme.spaceS) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("訳を取得中…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if card.meaning.isEmpty, failedTranslations.contains(card.lemma) {
+                            HStack(spacing: Theme.spaceS) {
+                                Text("訳を取得できませんでした。手入力してください。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("訳を再取得") {
+                                    requestTranslation(for: card.lemma)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(minHeight: 44)
+                            }
+                        }
                         if !card.context.isEmpty {
                             Text(card.context)
                                 .font(.caption)
@@ -601,5 +692,59 @@ struct MiningView: View {
             }
         }
         return result
+    }
+}
+
+// MARK: - 翻訳実行（iOS 18以降、端末内翻訳）
+
+/// キューの先頭から順に英→日翻訳する。言語パックが未ダウンロードの場合は
+/// prepareTranslation() でシステムのダウンロード導線が出る。
+@available(iOS 18, *)
+private struct TranslationRunner: View {
+    @Binding var pending: [String]
+    var onTranslated: (String, String) -> Void
+    var onFailed: (String) -> Void
+
+    @State private var configuration: TranslationSession.Configuration? = nil
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: pending) { _, queue in
+                if !queue.isEmpty, configuration == nil {
+                    configuration = TranslationSession.Configuration(
+                        source: Locale.Language(identifier: "en"),
+                        target: Locale.Language(identifier: "ja")
+                    )
+                }
+            }
+            .translationTask(configuration) { session in
+                await runQueue(session: session)
+            }
+    }
+
+    @MainActor
+    private func runQueue(session: TranslationSession) async {
+        defer { configuration = nil }
+        do {
+            try await session.prepareTranslation()
+        } catch {
+            // 言語パックのダウンロードを断った場合など。待機分をすべて失敗にする。
+            let queued = pending
+            pending = []
+            for lemma in queued { onFailed(lemma) }
+            return
+        }
+        while let lemma = pending.first {
+            do {
+                let response = try await session.translate(lemma)
+                onTranslated(lemma, response.targetText)
+            } catch {
+                onFailed(lemma)
+            }
+            if pending.first == lemma {
+                pending.removeFirst()
+            }
+        }
     }
 }
