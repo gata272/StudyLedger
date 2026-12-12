@@ -2,8 +2,8 @@ import SwiftUI
 
 struct SeigoRootView: View {
     @EnvironmentObject private var store: SetStore
-    @EnvironmentObject private var router: LedgerRouter
     @State private var path: [String] = []
+    @State private var savedSession: SavedQuizSession? = nil
     @State private var showPicker = false
     @State private var importError: String? = nil
     @State private var importNotice: String? = nil
@@ -58,6 +58,37 @@ struct SeigoRootView: View {
                     }
                 } else {
                     List(selection: $selectedIDs) {
+                        if let savedSession,
+                           let set = store.sets.first(where: { $0.id == savedSession.setID }) {
+                            Section("続きから解く") {
+                                Button {
+                                    path = [set.id]
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "arrow.uturn.forward")
+                                            .foregroundStyle(Theme.accent)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(set.name)
+                                                .font(.body.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text("\(min(savedSession.index + 1, savedSession.numbers.count))問目で止まっています")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .monospacedDigit()
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Section {
                         ForEach(store.sets) { set in
                             NavigationLink {
                                 SetupView(store: store, setID: set.id)
@@ -112,6 +143,7 @@ struct SeigoRootView: View {
                             for i in offsets {
                                 store.deleteSet(id: store.sets[i].id)
                             }
+                        }
                         }
                     }
                     .sheet(item: $activeSheet) { sheet in
@@ -263,16 +295,12 @@ struct SeigoRootView: View {
         .navigationDestination(for: String.self) { setID in
             SetupView(store: store, setID: setID)
         }
-        .onAppear { consumePendingSet() }
-        .onChange(of: router.pendingSetID) { _, _ in consumePendingSet() }
-    }
-
-    /// 「今日」タブで選んだ問題集をそのまま開く
-    private func consumePendingSet() {
-        guard let id = router.pendingSetID,
-              store.sets.contains(where: { $0.id == id }) else { return }
-        router.pendingSetID = nil
-        path = [id]
+        .onAppear { savedSession = QuizSessionStore.load() }
+        .onChange(of: path) { _, newPath in
+            if newPath.isEmpty {
+                savedSession = QuizSessionStore.load()
+            }
+        }
     }
 
     // MARK: - 名前変更
