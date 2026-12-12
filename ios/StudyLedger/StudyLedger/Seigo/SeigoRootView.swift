@@ -455,7 +455,7 @@ extension SeigoRootView {
         }
         let count = store.inspectBackup(data: data)
         if count == 0 {
-            importError = "このファイルは正誤トレーナーのバックアップではないようです"
+            importError = "このファイルは問題集のバックアップではないようです"
         } else {
             pendingRestore = PendingRestore(data: data, setCount: count)
         }

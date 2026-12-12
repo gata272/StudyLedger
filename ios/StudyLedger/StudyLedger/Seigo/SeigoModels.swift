@@ -476,6 +476,8 @@ extension SetStore {
         guard let archive = try? Archive(data: data, accessMode: .read) else {
             return 0
         }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         var count = 0
         for entry in archive where entry.type == .file {
             let name = (entry.path as NSString).lastPathComponent
@@ -484,7 +486,7 @@ extension SetStore {
             }
             var d = Data()
             guard (try? archive.extract(entry) { chunk in d.append(chunk) }) != nil,
-                  (try? JSONDecoder().decode(QuestionSetFile.self, from: d)) != nil else {
+                  (try? decoder.decode(QuestionSetFile.self, from: d)) != nil else {
                 continue
             }
             count += 1
@@ -501,6 +503,7 @@ extension SetStore {
         }
         let dir = setsDirectory()
         let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         var restored = 0
         for entry in archive where entry.type == .file {
             let name = (entry.path as NSString).lastPathComponent
