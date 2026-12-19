@@ -16,6 +16,18 @@ struct SeigoRootView: View {
     @State private var showRestorePicker = false
     @State private var showStats = false
     @State private var pendingRestore: PendingRestore? = nil
+    @State private var query = ""
+    @State private var sortByWrong = false
+
+    private var visibleSets: [LoadedSet] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var sets = q.isEmpty ? store.sets
+            : store.sets.filter { $0.name.lowercased().contains(q) }
+        if sortByWrong {
+            sets.sort { $0.wrongRemaining > $1.wrongRemaining }
+        }
+        return sets
+    }
 
     private struct ShareItem: Identifiable {
         let id = UUID()
@@ -89,7 +101,7 @@ struct SeigoRootView: View {
                             }
                         }
                         Section {
-                        ForEach(store.sets) { set in
+                        ForEach(visibleSets) { set in
                             NavigationLink {
                                 SetupView(store: store, setID: set.id)
                             } label: {
@@ -101,11 +113,11 @@ struct SeigoRootView: View {
                                         Text("全\(set.questions.count)問")
                                         if set.wrongRemaining > 0 {
                                             Text("間違い残り \(set.wrongRemaining)問")
-                                                .foregroundStyle(.red)
+                                                .foregroundStyle(Theme.accent)
                                         }
                                         if set.starredCount > 0 {
                                             Text("スター \(set.starredCount)問")
-                                                .foregroundStyle(.orange)
+                                                .foregroundStyle(.secondary)
                                         }
                                     }
                                     .font(.caption)
@@ -141,7 +153,7 @@ struct SeigoRootView: View {
                         }
                         .onDelete { offsets in
                             for i in offsets {
-                                store.deleteSet(id: store.sets[i].id)
+                                store.deleteSet(id: visibleSets[i].id)
                             }
                         }
                         }
@@ -179,6 +191,12 @@ struct SeigoRootView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        Button {
+                            sortByWrong.toggle()
+                        } label: {
+                            Label(sortByWrong ? "元の順に戻す" : "間違い残りが多い順",
+                                  systemImage: "arrow.up.arrow.down")
+                        }
                         Button {
                             showStats = true
                         } label: {
@@ -292,6 +310,7 @@ struct SeigoRootView: View {
             }
         }
         .navigationTitle("問題集")
+        .searchable(text: $query, prompt: "問題集を探す")
         .navigationDestination(for: String.self) { setID in
             SetupView(store: store, setID: setID)
         }
