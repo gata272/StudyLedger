@@ -241,6 +241,20 @@ final class SetStore: ObservableObject {
         return (added, skipped)
     }
 
+    /// 手入力で1問追加する。番号は最大番号の続き。重複する表面もそのまま追加する。
+    func addQuestion(setID: String, question: Question) {
+        guard let idx = sets.firstIndex(where: { $0.id == setID }) else { return }
+        var set = sets[idx]
+        var q = question
+        q.number = (set.questions.map { $0.number }.max() ?? 0) + 1
+        set.questions.append(q)
+        if let section = q.section, !section.isEmpty, !set.sections.contains(section) {
+            set.sections.append(section)
+        }
+        sets[idx] = set
+        persist(set)
+    }
+
     func renameSet(id: String, name: String) {
         guard let idx = sets.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)

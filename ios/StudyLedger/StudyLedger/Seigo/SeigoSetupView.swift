@@ -203,7 +203,7 @@ struct SetupView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(set.name).font(.headline)
-                            Text("全\(set.questions.count)問（No.\(set.minNumber)〜\(set.maxNumber)）")
+                            Text(set.questions.isEmpty ? "全0問" : "全\(set.questions.count)問（No.\(set.minNumber)〜\(set.maxNumber)）")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             if set.wrongRemaining > 0 {
@@ -216,6 +216,19 @@ struct SetupView: View {
                                     .font(.caption)
                                     .foregroundStyle(.orange)
                             }
+                        }
+                    }
+
+                    if set.questions.isEmpty {
+                        Section {
+                            NavigationLink {
+                                QuestionListView(store: store, setID: setID)
+                            } label: {
+                                Label("問題を追加する", systemImage: "plus.circle")
+                            }
+                            Text("まだ問題がありません。表面・裏面・解説を入れて追加してください。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
 

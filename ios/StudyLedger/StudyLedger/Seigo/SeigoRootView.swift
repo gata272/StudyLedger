@@ -16,6 +16,8 @@ struct SeigoRootView: View {
     @State private var showRestorePicker = false
     @State private var showStats = false
     @State private var pendingRestore: PendingRestore? = nil
+    @State private var showNewSet = false
+    @State private var newSetName = ""
     @State private var query = ""
     @State private var sortByWrong = false
 
@@ -59,14 +61,20 @@ struct SeigoRootView: View {
                     ContentUnavailableView {
                         Label("問題集がありません", systemImage: "books.vertical")
                     } description: {
-                        Text("CSVファイル（番号,表面,裏面,解説）、またはCSV入りのZIPを読み込むと、アプリ内に保存されます")
+                        Text("自分で問題集を作って問題を追加するか、CSV / ZIPを読み込めます。")
                     } actions: {
+                        Button {
+                            showNewSet = true
+                        } label: {
+                            Text("新しい問題集を作る")
+                        }
+                        .buttonStyle(.borderedProminent)
                         Button {
                             showPicker = true
                         } label: {
                             Text("CSV / ZIPを読み込む")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                     }
                 } else {
                     List(selection: $selectedIDs) {
@@ -183,10 +191,19 @@ struct SeigoRootView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showPicker = true
+                    Menu {
+                        Button {
+                            showNewSet = true
+                        } label: {
+                            Label("新しい問題集を作る", systemImage: "square.and.pencil")
+                        }
+                        Button {
+                            showPicker = true
+                        } label: {
+                            Label("CSV / ZIPを読み込む", systemImage: "square.and.arrow.down")
+                        }
                     } label: {
-                        Label("読み込む", systemImage: "plus")
+                        Label("追加", systemImage: "plus")
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -311,6 +328,9 @@ struct SeigoRootView: View {
         }
         .navigationTitle("問題集")
         .searchable(text: $query, prompt: "問題集を探す")
+        .sheet(isPresented: $showNewSet) {
+            newSetView
+        }
         .navigationDestination(for: String.self) { setID in
             SetupView(store: store, setID: setID)
         }
@@ -318,6 +338,41 @@ struct SeigoRootView: View {
         .onChange(of: path) { _, newPath in
             if newPath.isEmpty {
                 savedSession = QuizSessionStore.load()
+            }
+        }
+    }
+
+    // MARK: - 新規作成（ZIPなし）
+
+    private var newSetView: some View {
+        NavigationStack {
+            Form {
+                Section("問題集の名前") {
+                    TextField("例: 自分用英単語", text: $newSetName)
+                }
+                Section {
+                    Text("作ったあと、その問題集を開いて「問題を追加」から表面・裏面・解説を入れられます。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("新しい問題集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { showNewSet = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("作る") {
+                        let name = newSetName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        showNewSet = false
+                        newSetName = ""
+                        if let created = try? store.addSet(name: name, questions: []) {
+                            path = [created.id]
+                        }
+                    }
+                    .disabled(newSetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
     }
