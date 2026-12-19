@@ -118,10 +118,28 @@ struct MiningCard: Identifiable, Codable, Sendable {
     var meaning: String
 }
 
+/// 保存済みの長文1件。カード・段落メモ・WPMも一緒に持つ。
+struct MiningPassage: Identifiable, Codable {
+    var id: String = UUID().uuidString
+    var title: String
+    var text: String
+    var section: String
+    var cards: [MiningCard]
+    var paragraphMemos: [String] = []
+    var wpm: Int? = nil
+    var updatedAt: Date = Date()
+
+    var wordCount: Int { MiningView.tokenize(text).count }
+}
+
 private struct MiningState: Codable {
     var text: String
     var section: String
     var cards: [MiningCard]
+    var passages: [MiningPassage]? = nil
+    var currentID: String? = nil
+    var paragraphMemos: [String]? = nil
+    var wpm: Int? = nil
 }
 
 @MainActor
@@ -129,17 +147,40 @@ final class MiningStore: ObservableObject {
     @Published var text: String = "" { didSet { scheduleSave() } }
     @Published var section: String = "" { didSet { scheduleSave() } }
     @Published var cards: [MiningCard] = [] { didSet { scheduleSave() } }
+    @Published var title: String = "" { didSet { scheduleSave() } }
+    @Published var paragraphMemos: [String] = [] { didSet { scheduleSave() } }
+    @Published var wpm: Int? = nil { didSet { scheduleSave() } }
+    @Published private(set) var passages: [MiningPassage] = []
+    @Published private(set) var currentID: String = UUID().uuidString
     @Published var knownWords: Set<String> = [] {
         didSet { UserDefaults.standard.set(Array(knownWords).sorted(), forKey: "mining.knownWords") }
     }
 
     private var saveTask: Task<Void, Never>? = nil
+    private var isSwitching = false
 
     init() {
         if let state = DocStore.load(MiningState.self, from: "mining.json") {
             text = state.text
             section = state.section
             cards = state.cards
+            paragraphMemos = state.paragraphMemos ?? []
+            wpm = state.wpm
+            if let saved = state.passages, !saved.isEmpty {
+                passages = saved
+                currentID = state.currentID ?? saved[0].id
+                if let current = saved.first(where: { $0.id == currentID }) {
+                    title = current.title
+                }
+            } else if !state.text.isEmpty || !state.cards.isEmpty {
+                // 旧形式（長文1件）からライブラリへ移行
+                let passage = MiningPassage(title: state.section, text: state.text,
+                                            section: state.section, cards: state.cards,
+                                            paragraphMemos: paragraphMemos, wpm: wpm)
+                passages = [passage]
+                currentID = passage.id
+                title = passage.title
+            }
         }
         if section.isEmpty {
             let f = DateFormatter()
@@ -150,9 +191,74 @@ final class MiningStore: ObservableObject {
         knownWords = Set(UserDefaults.standard.stringArray(forKey: "mining.knownWords") ?? [])
     }
 
+    /// 現在の作業内容をライブラリの該当長文へ反映する。
+    private func syncCurrentPassage() {
+        guard !isSwitching else { return }
+        let passage = MiningPassage(id: currentID,
+                                    title: title.isEmpty ? section : title,
+                                    text: text, section: section, cards: cards,
+                                    paragraphMemos: paragraphMemos, wpm: wpm,
+                                    updatedAt: Date())
+        if let index = passages.firstIndex(where: { $0.id == currentID }) {
+            passages[index] = passage
+        } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !cards.isEmpty {
+            passages.insert(passage, at: 0)
+        }
+        passages.sort { $0.updatedAt > $1.updatedAt }
+    }
+
+    func openPassage(_ passage: MiningPassage) {
+        syncCurrentPassage()
+        isSwitching = true
+        defer { isSwitching = false }
+        currentID = passage.id
+        title = passage.title
+        text = passage.text
+        section = passage.section
+        cards = passage.cards
+        paragraphMemos = passage.paragraphMemos
+        wpm = passage.wpm
+        isSwitching = false
+        scheduleSave()
+    }
+
+    func newPassage() {
+        syncCurrentPassage()
+        isSwitching = true
+        defer { isSwitching = false }
+        currentID = UUID().uuidString
+        title = ""
+        text = ""
+        cards = []
+        paragraphMemos = []
+        wpm = nil
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "M月d日の長文"
+        section = f.string(from: Date())
+        isSwitching = false
+        scheduleSave()
+    }
+
+    func deletePassage(id: String) {
+        passages.removeAll { $0.id == id }
+        if id == currentID {
+            if let next = passages.first {
+                openPassage(next)
+                return
+            }
+            newPassage()
+            return
+        }
+        scheduleSave()
+    }
+
     private func scheduleSave() {
         saveTask?.cancel()
-        let snapshot = MiningState(text: text, section: section, cards: cards)
+        syncCurrentPassage()
+        let snapshot = MiningState(text: text, section: section, cards: cards,
+                                   passages: passages, currentID: currentID,
+                                   paragraphMemos: paragraphMemos, wpm: wpm)
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
@@ -170,6 +276,26 @@ final class MiningStore: ObservableObject {
             cards.append(MiningCard(lemma: lemma, forms: [word.lowercased()],
                                     context: sentence, meaning: ""))
             knownWords.remove(lemma)
+        }
+    }
+
+    /// 熟語・句動詞は原形をそのまま見出しにする。
+    func togglePhrase(lemma: String, form: String, sentence: String) {
+        if let index = cards.firstIndex(where: { $0.lemma == lemma }) {
+            cards.remove(at: index)
+        } else {
+            cards.append(MiningCard(lemma: lemma, forms: [form.lowercased()],
+                                    context: sentence, meaning: ""))
+            knownWords.remove(lemma)
+        }
+    }
+
+    func toggleKnownPhrase(lemma: String) {
+        if knownWords.contains(lemma) {
+            knownWords.remove(lemma)
+        } else {
+            knownWords.insert(lemma)
+            cards.removeAll { $0.lemma == lemma }
         }
     }
 
@@ -253,6 +379,10 @@ struct MiningView: View {
     @State private var lastDeleted: (card: MiningCard, index: Int)? = nil
     @State private var undoTask: Task<Void, Never>? = nil
     @State private var exportFailed = false
+    @State private var sentenceOriginal: String? = nil
+    @State private var sentenceTranslation: String? = nil
+    @State private var sentenceFailed = false
+    @State private var pendingSentence: [String] = []
     @AppStorage("mining.autoTranslate") private var autoTranslate = true
     /// 翻訳待ちの原形（先頭が処理中）。カードごとの進捗表示にも使う。
     @State private var pendingTranslations: [String] = []
@@ -262,22 +392,27 @@ struct MiningView: View {
     @ScaledMetric(relativeTo: .body) private var chipHitHeight: CGFloat = 44
 
     enum Mode: String, CaseIterable {
-        case unknown = "未知語を選ぶ"
-        case known = "既知語にする"
+        case unknown = "未知語"
+        case known = "既知語"
+        case sentence = "文訳"
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.spaceL) {
+                    librarySection
                     inputSection
                     if !tokens.isEmpty { wordSection }
+                    if let sentenceOriginal { sentenceSection(sentenceOriginal) }
+                    if paragraphs.count > 1 { paragraphMemoSection }
                     if !store.cards.isEmpty { cardSection }
                 }
                 .padding(Theme.spaceM)
             }
             .background(Theme.pageBackground)
             .background { translationRunner }
+            .background { sentenceTranslationRunner }
             .navigationTitle("長文マイニング")
             .overlay(alignment: .bottom) { undoBar }
             .sheet(item: $shareItem) { item in
@@ -351,6 +486,212 @@ struct MiningView: View {
         }
     }
 
+    // MARK: 長文ライブラリ
+
+    private var librarySection: some View {
+        VStack(alignment: .leading, spacing: Theme.spaceS) {
+            HStack {
+                SectionLabel(title: "長文ライブラリ",
+                             detail: store.passages.isEmpty ? nil : "\(store.passages.count)件")
+                Spacer()
+                Button {
+                    store.newPassage()
+                    sentenceOriginal = nil
+                    sentenceTranslation = nil
+                } label: {
+                    Label("新しい長文", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: 44)
+            }
+            TextField("タイトル（例: 北大2024 第1問）", text: $store.title)
+                .textFieldStyle(.roundedBorder)
+                .frame(minHeight: 44)
+            if store.passages.isEmpty {
+                Text("長文を貼ると自動で保存され、ここから開き直せます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(store.passages) { passage in
+                        Button {
+                            store.openPassage(passage)
+                            sentenceOriginal = nil
+                            sentenceTranslation = nil
+                        } label: {
+                            HStack(spacing: Theme.spaceS) {
+                                Image(systemName: passage.id == store.currentID
+                                      ? "doc.text.fill" : "doc.text")
+                                    .foregroundStyle(passage.id == store.currentID
+                                                     ? Theme.accent : Color.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(passage.title.isEmpty ? passage.section : passage.title)
+                                        .font(.subheadline.weight(passage.id == store.currentID ? .semibold : .regular))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(passageMeta(passage))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if passage.id == store.currentID {
+                                    Text("開いています")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.accent)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .pressable()
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                store.deletePassage(id: passage.id)
+                            } label: {
+                                Label("この長文を削除", systemImage: "trash")
+                            }
+                        }
+                        if passage.id != store.passages.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.spaceM)
+                .background(Theme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Theme.line, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private func passageMeta(_ passage: MiningPassage) -> String {
+        var parts = [passage.updatedAt.formatted(date: .abbreviated, time: .omitted),
+                     "\(passage.wordCount)語",
+                     "カード\(passage.cards.count)枚"]
+        if let wpm = passage.wpm { parts.append("\(wpm) wpm") }
+        return parts.joined(separator: " ・ ")
+    }
+
+    // MARK: 文訳
+
+    @ViewBuilder
+    private var sentenceTranslationRunner: some View {
+        if #available(iOS 18, *) {
+            TranslationRunner(
+                pending: $pendingSentence,
+                onTranslated: { original, text in
+                    if sentenceOriginal == original {
+                        sentenceTranslation = text
+                        sentenceFailed = false
+                    }
+                },
+                onFailed: { original in
+                    if sentenceOriginal == original { sentenceFailed = true }
+                }
+            )
+        }
+    }
+
+    private func requestSentenceTranslation(_ sentence: String) {
+        sentenceOriginal = sentence
+        sentenceTranslation = nil
+        sentenceFailed = false
+        guard #available(iOS 18, *) else { sentenceFailed = true; return }
+        if !pendingSentence.contains(sentence) {
+            pendingSentence.append(sentence)
+        }
+    }
+
+    private func sentenceSection(_ original: String) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: Theme.spaceS) {
+                HStack {
+                    SectionLabel(title: "文訳")
+                    Spacer()
+                    Button {
+                        sentenceOriginal = nil
+                        sentenceTranslation = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("文訳を閉じる")
+                }
+                Text(original)
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                if let sentenceTranslation {
+                    Text(sentenceTranslation)
+                        .font(.body)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                } else if sentenceFailed {
+                    Text("訳を取得できませんでした。iOS 18以降で、言語パックのダウンロードが必要です。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: Theme.spaceS) {
+                        ProgressView().controlSize(.small)
+                        Text("訳を取得中…").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 段落メモ
+
+    private var paragraphs: [String] {
+        store.text
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var paragraphMemoSection: some View {
+        VStack(alignment: .leading, spacing: Theme.spaceS) {
+            SectionLabel(title: "段落メモ", detail: "\(paragraphs.count)段落")
+            Text("各段落の主張を一言で。主旨問題の練習になります。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
+                Card {
+                    VStack(alignment: .leading, spacing: Theme.spaceS) {
+                        Text("第\(index + 1)段落：\(String(paragraph.prefix(60)))…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        TextField("この段落の主張は？", text: memoBinding(index))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+        }
+    }
+
+    private func memoBinding(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { index < store.paragraphMemos.count ? store.paragraphMemos[index] : "" },
+            set: { value in
+                while store.paragraphMemos.count <= index {
+                    store.paragraphMemos.append("")
+                }
+                store.paragraphMemos[index] = value
+            }
+        )
+    }
+
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: Theme.spaceS) {
             SectionLabel(title: "英文を貼り付け",
@@ -386,8 +727,10 @@ struct MiningView: View {
                 .pickerStyle(.segmented)
             }
             Text(mode == .unknown
-                 ? "知らない単語をタップするとカードになります。もう一度タップで外れます。"
-                 : "知っている単語をタップすると薄く表示され、次回からも覚えています。")
+                 ? "知らない単語・熟語をタップするとカードになります。もう一度タップで外れます。"
+                 : mode == .known
+                 ? "知っている単語をタップすると薄く表示され、次回からも覚えています。"
+                 : "単語をタップすると、その文の訳が下に出ます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             timerRow
@@ -439,6 +782,7 @@ struct MiningView: View {
             return
         }
         let wpm = Int((Double(tokens.count) / seconds * 60).rounded())
+        store.wpm = wpm
         timerResult = "\(elapsedText(from: start, to: Date()))で\(tokens.count)語、\(wpm) wpm"
     }
 
@@ -477,16 +821,33 @@ struct MiningView: View {
     }
 
     private func wordChip(_ token: Token) -> some View {
-        let lemma = Lemmatizer.lemma(of: token.word)
+        let lemma = token.lemma
         let isSelected = store.selectedLemmas.contains(lemma)
         let isKnown = store.knownWords.contains(lemma)
         let isUnknown = !isSelected && !isKnown
         return Button {
             let wasSelected = isSelected
+            if mode == .sentence {
+                requestSentenceTranslation(token.sentence)
+                return
+            }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 switch mode {
-                case .unknown: store.toggle(word: token.word, sentence: token.sentence)
-                case .known: store.toggleKnown(word: token.word)
+                case .unknown:
+                    if token.isPhrase {
+                        store.togglePhrase(lemma: token.lemma, form: token.word,
+                                           sentence: token.sentence)
+                    } else {
+                        store.toggle(word: token.word, sentence: token.sentence)
+                    }
+                case .known:
+                    if token.isPhrase {
+                        store.toggleKnownPhrase(lemma: token.lemma)
+                    } else {
+                        store.toggleKnown(word: token.word)
+                    }
+                case .sentence:
+                    break
                 }
             }
             if mode == .unknown, !wasSelected {
@@ -500,6 +861,7 @@ struct MiningView: View {
                 .foregroundStyle(isSelected ? Color.white
                                  : isKnown ? Color.secondary.opacity(emphasizeUnknown ? 0.35 : 0.55)
                                  : Color.primary)
+                .underline(token.isPhrase && !isSelected, color: Theme.accent.opacity(0.6))
                 .background(isSelected ? Theme.accent : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .frame(minHeight: chipHitHeight)
@@ -659,6 +1021,84 @@ struct MiningView: View {
     struct Token {
         let word: String
         let sentence: String
+        var lemma: String = ""
+        var isPhrase: Bool = false
+    }
+
+    /// よく出る熟語・句動詞（原形の並び）。長いものを先に照合する。
+    static let phrases: [[String]] = [
+        ["look", "forward", "to"], ["come", "up", "with"], ["put", "up", "with"],
+        ["get", "rid", "of"], ["take", "care", "of"], ["take", "part", "in"],
+        ["make", "use", "of"], ["take", "advantage", "of"], ["in", "terms", "of"],
+        ["in", "spite", "of"], ["because", "of"], ["instead", "of"], ["in", "order", "to"],
+        ["as", "well", "as"], ["as", "soon", "as"], ["as", "long", "as"],
+        ["in", "addition", "to"], ["in", "addition"], ["on", "the", "other", "hand"],
+        ["for", "example"], ["for", "instance"], ["in", "fact"], ["in", "general"],
+        ["in", "particular"], ["as", "a", "result"], ["in", "other", "words"],
+        ["look", "up"], ["look", "into"], ["look", "after"], ["look", "for"],
+        ["look", "at"], ["look", "like"], ["look", "out"], ["look", "back"],
+        ["give", "up"], ["give", "in"], ["give", "away"], ["give", "off"],
+        ["take", "off"], ["take", "on"], ["take", "over"], ["take", "place"],
+        ["take", "into", "account"], ["take", "account", "of"],
+        ["get", "up"], ["get", "on"], ["get", "off"], ["get", "over"], ["get", "through"],
+        ["get", "along"], ["get", "away"], ["get", "back"], ["get", "out"],
+        ["come", "up"], ["come", "out"], ["come", "back"], ["come", "across"],
+        ["come", "from"], ["come", "to"], ["go", "on"], ["go", "through"], ["go", "back"],
+        ["go", "out"], ["go", "over"], ["go", "ahead"],
+        ["put", "on"], ["put", "off"], ["put", "out"], ["put", "forward"],
+        ["set", "up"], ["set", "out"], ["set", "off"],
+        ["bring", "about"], ["bring", "up"], ["bring", "out"],
+        ["carry", "out"], ["carry", "on"],
+        ["find", "out"], ["figure", "out"], ["point", "out"], ["work", "out"],
+        ["turn", "out"], ["turn", "on"], ["turn", "off"], ["turn", "into"], ["turn", "to"],
+        ["break", "down"], ["break", "out"], ["break", "into"],
+        ["deal", "with"], ["cope", "with"], ["agree", "with"], ["compare", "with"],
+        ["result", "in"], ["result", "from"], ["lead", "to"], ["contribute", "to"],
+        ["refer", "to"], ["belong", "to"], ["apply", "to"], ["respond", "to"],
+        ["depend", "on"], ["rely", "on"], ["focus", "on"], ["base", "on"],
+        ["consist", "of"], ["be", "made", "of"], ["be", "made", "from"],
+        ["be", "aware", "of"], ["be", "capable", "of"], ["be", "responsible", "for"],
+        ["be", "likely", "to"], ["be", "able", "to"], ["be", "about", "to"],
+        ["have", "to"], ["ought", "to"], ["used", "to"],
+        ["account", "for"], ["allow", "for"], ["call", "for"], ["ask", "for"],
+        ["pay", "attention", "to"], ["make", "sure"], ["make", "sense"],
+        ["make", "a", "difference"], ["take", "a", "look"], ["have", "an", "effect", "on"],
+        ["in", "charge", "of"], ["in", "favor", "of"], ["at", "least"], ["at", "most"],
+        ["at", "first"], ["at", "last"], ["in", "advance"], ["in", "detail"],
+        ["in", "common"], ["in", "danger"], ["in", "trouble"], ["on", "purpose"],
+        ["by", "chance"], ["by", "far"], ["in", "the", "long", "run"],
+        ["more", "or", "less"], ["so", "far"], ["so", "that"],
+    ].sorted { $0.count > $1.count }
+
+    /// 連続する単語トークンから熟語を1つにまとめる（同じ文の中だけ）。
+    static func mergePhrases(_ tokens: [Token]) -> [Token] {
+        var result: [Token] = []
+        var i = 0
+        while i < tokens.count {
+            var matched: (length: Int, lemma: String)? = nil
+            for phrase in phrases {
+                let n = phrase.count
+                guard i + n <= tokens.count else { continue }
+                let slice = tokens[i..<(i + n)]
+                guard slice.allSatisfy({ $0.sentence == tokens[i].sentence }) else { continue }
+                if zip(slice, phrase).allSatisfy({ Lemmatizer.lemma(of: $0.word) == $1 }) {
+                    matched = (n, phrase.joined(separator: " "))
+                    break
+                }
+            }
+            if let matched {
+                let slice = tokens[i..<(i + matched.length)]
+                result.append(Token(word: slice.map(\.word).joined(separator: " "),
+                                    sentence: tokens[i].sentence,
+                                    lemma: matched.lemma, isPhrase: true))
+                i += matched.length
+            } else {
+                result.append(Token(word: tokens[i].word, sentence: tokens[i].sentence,
+                                    lemma: Lemmatizer.lemma(of: tokens[i].word)))
+                i += 1
+            }
+        }
+        return result
     }
 
     private var tokens: [Token] {
@@ -691,7 +1131,7 @@ struct MiningView: View {
                 }
             }
         }
-        return result
+        return mergePhrases(result)
     }
 }
 
