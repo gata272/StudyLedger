@@ -208,9 +208,11 @@ struct SeigoRootView: View {
                 if value.hasPrefix("resume:") {
                     SetupView(store: store,
                               setID: String(value.dropFirst("resume:".count)),
-                              autoResume: true)
+                              autoResume: true,
+                              onQuitToHome: { path = [] })
                 } else {
-                    SetupView(store: store, setID: value)
+                    SetupView(store: store, setID: value,
+                              onQuitToHome: { path = [] })
                 }
             }
             .environment(\.editMode, $editMode)
