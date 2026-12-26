@@ -85,7 +85,7 @@ struct SeigoRootView: View {
                            let set = store.sets.first(where: { $0.id == savedSession.setID }) {
                             Section("続きから解く") {
                                 Button {
-                                    path = [set.id]
+                                    path = ["resume:" + set.id]
                                 } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "arrow.uturn.forward")
@@ -143,7 +143,7 @@ struct SeigoRootView: View {
                             .swipeActions(edge: .leading) {
                                 if let savedSession, savedSession.setID == set.id {
                                     Button {
-                                        path = [set.id]
+                                        path = ["resume:" + set.id]
                                     } label: {
                                         Label("続きから", systemImage: "play.fill")
                                     }
@@ -194,6 +194,25 @@ struct SeigoRootView: View {
                 }
             }
             .ledgerBackground()
+            .navigationTitle("問題集")
+            .searchable(text: $query, prompt: "問題集を探す")
+            .navigationDestination(isPresented: $showStats) {
+                StatsView()
+            }
+            .navigationDestination(isPresented: $showNewSet) {
+                newSetView
+            }
+            // 文字列パスの遷移先はNavigationStackの中に登録しないと未解決になり、
+            // 警告アイコンだけの黒画面になる（ホームの「続きから」がこれだった）
+            .navigationDestination(for: String.self) { value in
+                if value.hasPrefix("resume:") {
+                    SetupView(store: store,
+                              setID: String(value.dropFirst("resume:".count)),
+                              autoResume: true)
+                } else {
+                    SetupView(store: store, setID: value)
+                }
+            }
             .environment(\.editMode, $editMode)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -327,17 +346,6 @@ struct SeigoRootView: View {
                     }
                 }
             }
-        }
-        .navigationTitle("問題集")
-        .searchable(text: $query, prompt: "問題集を探す")
-        .navigationDestination(isPresented: $showStats) {
-            StatsView()
-        }
-        .navigationDestination(isPresented: $showNewSet) {
-            newSetView
-        }
-        .navigationDestination(for: String.self) { setID in
-            SetupView(store: store, setID: setID)
         }
         .onAppear { savedSession = QuizSessionStore.load() }
         .onChange(of: path) { _, newPath in
