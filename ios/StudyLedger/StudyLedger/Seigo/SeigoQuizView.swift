@@ -3,6 +3,8 @@ import SwiftUI
 struct QuizView: View {
     @ObservedObject var store: SetStore
     let setID: String
+    /// 「やめる」でホームまで戻るためのコールバック。nilなら1画面だけ戻る
+    var onQuitToHome: (() -> Void)? = nil
 
     @State private var session: [Question]
     @State private var index = 0
@@ -30,9 +32,10 @@ struct QuizView: View {
         HandMode(rawValue: handModeRaw) ?? .off
     }
 
-    init(store: SetStore, setID: String, questions: [Question], initialIndex: Int = 0, initialResults: [Int: Bool] = [:], initialGraded: Bool = false) {
+    init(store: SetStore, setID: String, questions: [Question], initialIndex: Int = 0, initialResults: [Int: Bool] = [:], initialGraded: Bool = false, onQuitToHome: (() -> Void)? = nil) {
         _store = ObservedObject(wrappedValue: store)
         self.setID = setID
+        self.onQuitToHome = onQuitToHome
         _session = State(initialValue: questions)
         let clampedIndex = min(max(initialIndex, 0), max(questions.count - 1, 0))
         _index = State(initialValue: clampedIndex)
@@ -90,7 +93,13 @@ struct QuizView: View {
     /// 「やめる」: 確認なしで進行状況を保存して終了する。破棄したい場合は設定画面の「破棄する」から。
     private func quitAndSave() {
         persistSession()
-        dismiss()
+        // 設定画面へ1画面戻るだけだと、自動再開のonAppearで引き戻されることがある。
+        // ホームまで一気に戻って終了を確定させる（続きは保存済みなので再開できる）
+        if let onQuitToHome {
+            onQuitToHome()
+        } else {
+            dismiss()
+        }
     }
 
     /// 現在の進行状況を「続き」として保存する（結果画面では保存しない）
@@ -617,7 +626,13 @@ struct QuizView: View {
                     .primaryButton()
                     .listRowBackground(Color.clear)
                 }
-                Button("終わる") { dismiss() }
+                Button("終わる") {
+                    if let onQuitToHome {
+                        onQuitToHome()
+                    } else {
+                        dismiss()
+                    }
+                }
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
