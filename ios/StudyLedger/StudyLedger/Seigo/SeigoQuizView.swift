@@ -181,7 +181,7 @@ struct QuizView: View {
                         Label(ok ? "正解" : "不正解",
                               systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.headline)
-                            .foregroundStyle(ok ? Theme.correct : Theme.accent)
+                            .foregroundStyle(ok ? Theme.correct : Theme.incorrect)
                             .symbolEffect(.bounce, value: ok)
                         Text(q.back)
                             .font(.title3.weight(.semibold))
@@ -271,7 +271,7 @@ struct QuizView: View {
                                 .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
-                        .tint(Theme.accent)
+                        .tint(Theme.incorrect)
 
                         Button {
                             skip()
@@ -303,7 +303,7 @@ struct QuizView: View {
         let isCorrect = opt == correct
         let isPicked = opt == picked
         let fill: Color = graded && isCorrect ? Theme.correct
-            : graded && isPicked ? Theme.accent : Theme.cardBackground
+            : graded && isPicked ? Theme.incorrect : Theme.cardBackground
         let fg: Color = graded && (isCorrect || isPicked) ? .white : .primary
         return Button {
             if !graded {
@@ -459,7 +459,7 @@ struct QuizView: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
-                    .tint(Theme.accent)
+                    .tint(Theme.incorrect)
                 }
             }
 

@@ -25,7 +25,6 @@ struct StatsView: View {
     }
 
     var body: some View {
-        NavigationStack {
             List {
                 Section {
                     Toggle("統計を取る", isOn: $statsEnabled)
@@ -87,7 +86,6 @@ struct StatsView: View {
             .onAppear {
                 daily = DailyStats.load()
             }
-        }
     }
 
     private func dayRow(key: String, stat: DayStat) -> some View {
@@ -105,7 +103,7 @@ struct StatsView: View {
                 Text("正解 \(stat.correct)")
                     .foregroundStyle(Theme.correct)
                 Text("不正解 \(stat.wrong)")
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.incorrect)
                 if stat.answered > 0 {
                     Text("正答率 \(Int(Double(stat.correct) / Double(stat.answered) * 100))%")
                         .foregroundStyle(.secondary)

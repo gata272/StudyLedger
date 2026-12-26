@@ -15,7 +15,7 @@ let S = CGFloat(size)
 ctx.setFillColor(red: 0.980, green: 0.973, blue: 0.957, alpha: 1)
 ctx.fill(CGRect(x: 0, y: 0, width: S, height: S))
 // notebook spine line (left margin)
-ctx.setStrokeColor(red: 0.780, green: 0.243, blue: 0.114, alpha: 0.55)
+ctx.setStrokeColor(red: 0.130, green: 0.380, blue: 0.780, alpha: 0.55)
 ctx.setLineWidth(S * 0.012)
 ctx.move(to: CGPoint(x: S * 0.24, y: S * 0.10))
 ctx.addLine(to: CGPoint(x: S * 0.24, y: S * 0.90))
@@ -31,7 +31,7 @@ for i in 0..<4 {
     ctx.strokePath()
 }
 // vermilion check over the second line
-ctx.setStrokeColor(red: 0.780, green: 0.243, blue: 0.114, alpha: 1)
+ctx.setStrokeColor(red: 0.130, green: 0.380, blue: 0.780, alpha: 1)
 ctx.setLineWidth(S * 0.055)
 ctx.setLineJoin(.round)
 let check = CGMutablePath()

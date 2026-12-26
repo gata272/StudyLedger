@@ -27,7 +27,7 @@ struct SectionListView: View {
     @State private var selecting = false
     @State private var checked: Set<String> = []
     @State private var includeUnassigned = false
-    @State private var showNameSheet = false
+    @State private var showNameForm = false
     @State private var newListName = ""
     @State private var createdMessage: String? = nil
 
@@ -252,6 +252,7 @@ struct SectionListView: View {
                         if !selecting {
                             checked = []
                             includeUnassigned = false
+                            showNameForm = false
                         }
                     }
                 }
@@ -264,7 +265,7 @@ struct SectionListView: View {
                         Spacer()
                         Button("新しいリストを作成") {
                             newListName = "\(set?.name ?? "問題集") 抜粋"
-                            showNameSheet = true
+                            showNameForm = true
                         }
                         .disabled(checkedQuestionCount == 0)
                         .fontWeight(.semibold)
@@ -277,67 +278,69 @@ struct SectionListView: View {
                 assignSectionName = set?.sections.first ?? ""
             }
         }
-        .sheet(isPresented: $showNameSheet) {
-            NavigationStack {
-                Form {
-                    Section("新しい問題集の名前") {
-                        TextField("名前", text: $newListName)
-                    }
-                    Section {
-                        Text("選んだセクションの問題（\(checkedQuestionCount)問）だけを抜き出した、新しい問題集を作ります。問題番号は先頭から振り直し、成績は引き継ぎません。元の問題集はそのまま残ります。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .ledgerBackground()
-                .navigationTitle("新しいリストを作成")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("キャンセル") { showNameSheet = false }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("作成") {
-                            let name = newListName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let count = store.createSetFromSections(
-                                setID: setID,
-                                sectionNames: checked,
-                                includeUnassigned: includeUnassigned,
-                                name: name.isEmpty ? "\(set?.name ?? "問題集") 抜粋" : name
-                            )
-                            showNameSheet = false
-                            if count > 0 {
-                                createdMessage = "新しいリスト「\(name.isEmpty ? "\(set?.name ?? "問題集") 抜粋" : name)」（\(count)問）を作成しました。「リスト」のタブにあります。"
-                                selecting = false
-                                checked = []
-                                includeUnassigned = false
-                            }
+        .safeAreaInset(edge: .bottom) {
+            if let renaming {
+                VStack(alignment: .leading, spacing: Theme.spaceS) {
+                    Text("セクション名を変更").font(.subheadline.weight(.semibold))
+                    TextField("セクション名", text: $renameText)
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("キャンセル", role: .cancel) { self.renaming = nil }
+                        Spacer()
+                        Button("保存") {
+                            store.renameSection(setID: setID, old: renaming, new: renameText)
+                            self.renaming = nil
                         }
-                        .disabled(checkedQuestionCount == 0)
+                        .fontWeight(.semibold)
+                        .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-            }
-        }
-        .alert("作成しました", isPresented: Binding(
-            get: { createdMessage != nil },
-            set: { if !$0 { createdMessage = nil } }
-        )) {
-            Button("OK") { createdMessage = nil }
-        } message: {
-            Text(createdMessage ?? "")
-        }
-        .alert("名前を変更", isPresented: Binding(
-            get: { renaming != nil },
-            set: { if !$0 { renaming = nil } }
-        )) {
-            TextField("セクション名", text: $renameText)
-            Button("キャンセル", role: .cancel) { renaming = nil }
-            Button("保存") {
-                if let old = renaming {
-                    store.renameSection(setID: setID, old: old, new: renameText)
+                .padding(Theme.spaceM)
+                .background(.regularMaterial)
+            } else if selecting && showNameForm, let set {
+                VStack(alignment: .leading, spacing: Theme.spaceS) {
+                    Text("新しいリストを作成").font(.subheadline.weight(.semibold))
+                    TextField("名前", text: $newListName)
+                        .textFieldStyle(.roundedBorder)
+                    Text("選んだセクションの問題（\(checkedQuestionCount)問）だけを抜き出します。問題番号は振り直し、成績は引き継ぎません。元の問題集は残ります。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("キャンセル", role: .cancel) { showNameForm = false }
+                        Spacer()
+                        Button("作成") { createList(from: set) }
+                            .fontWeight(.semibold)
+                            .disabled(checkedQuestionCount == 0)
+                    }
                 }
-                renaming = nil
+                .padding(Theme.spaceM)
+                .background(.regularMaterial)
             }
+        }
+        .overlay(alignment: .bottom) {
+            if let createdMessage {
+                NoticeBanner(title: "作成しました", message: createdMessage) {
+                    self.createdMessage = nil
+                }
+            }
+        }
+    }
+
+    private func createList(from set: LoadedSet) {
+        let trimmed = newListName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? "\(set.name) 抜粋" : trimmed
+        let count = store.createSetFromSections(
+            setID: setID,
+            sectionNames: checked,
+            includeUnassigned: includeUnassigned,
+            name: name
+        )
+        showNameForm = false
+        if count > 0 {
+            createdMessage = "新しいリスト「\(name)」（\(count)問）を作成しました。「リスト」のタブにあります。"
+            selecting = false
+            checked = []
+            includeUnassigned = false
         }
     }
 }

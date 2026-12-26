@@ -418,7 +418,22 @@ struct MiningView: View {
             .background { translationRunner }
             .background { sentenceTranslationRunner }
             .navigationTitle("長文マイニング")
-            .overlay(alignment: .bottom) { undoBar }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: Theme.spaceS) {
+                    if let addedNotice {
+                        NoticeBanner(title: "問題集に追加しました", message: addedNotice) {
+                            self.addedNotice = nil
+                        }
+                    }
+                    if exportFailed {
+                        NoticeBanner(title: "CSVを書き出せませんでした",
+                                     message: "空き容量を確かめて、もう一度「CSVファイルとして書き出す」を押してください。カードはそのまま残っています。",
+                                     systemImage: "exclamationmark.circle.fill",
+                                     tint: Theme.danger) { exportFailed = false }
+                    }
+                    undoBar
+                }
+            }
             .sheet(item: $shareItem) { item in
                 ShareSheet(items: [item.url])
             }
@@ -426,19 +441,6 @@ struct MiningView: View {
                 AddCardsToSetView { notice in
                     addedNotice = notice
                 }
-            }
-            .alert("問題集に追加しました", isPresented: Binding(
-                get: { addedNotice != nil },
-                set: { if !$0 { addedNotice = nil } }
-            )) {
-                Button("閉じる", role: .cancel) { addedNotice = nil }
-            } message: {
-                Text(addedNotice ?? "")
-            }
-            .alert("CSVを書き出せませんでした", isPresented: $exportFailed) {
-                Button("閉じる", role: .cancel) {}
-            } message: {
-                Text("空き容量を確かめて、もう一度「CSVファイルとして書き出す」を押してください。カードはそのまま残っています。")
             }
         }
     }

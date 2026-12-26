@@ -215,7 +215,7 @@ struct SetupView: View {
                                 metric(value: "\(set.questions.count)", label: set.questions.isEmpty ? "問" : "問 ・ No.\(set.minNumber)〜\(set.maxNumber)")
                                 if set.wrongRemaining > 0 {
                                     metric(value: "\(set.wrongRemaining)", label: "間違い残り",
-                                           tint: Theme.accent)
+                                           tint: Theme.incorrect)
                                 }
                                 if set.starredCount > 0 {
                                     metric(value: "\(set.starredCount)", label: "スター",
@@ -563,7 +563,7 @@ struct ScopedQuestionListView: View {
                                         Text(sc > 0 ? "+\(sc)" : "\(sc)")
                                             .font(.caption2)
                                             .fontWeight(.semibold)
-                                            .foregroundStyle(sc > 0 ? Theme.correct : (sc < 0 ? Theme.accent : Color.secondary))
+                                            .foregroundStyle(sc > 0 ? Theme.correct : (sc < 0 ? Theme.incorrect : Color.secondary))
                                     }
                                     if q.starred {
                                         Image(systemName: "star.fill")

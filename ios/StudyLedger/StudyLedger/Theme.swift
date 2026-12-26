@@ -2,11 +2,14 @@ import SwiftUI
 import UIKit
 
 /// 長文マイニングのテーマ。
-/// 紙色の背景、墨色の文字、強い色は朱色1色のみ。余白は 8 / 16 / 24。
+/// 紙色の背景、墨色の文字、強い色は青色1色のみ。余白は 8 / 16 / 24。
 enum Theme {
-    static let accent = Color(red: 0.780, green: 0.243, blue: 0.114) // 朱色
-    /// 正誤だけに使う意味色。不正解は朱色（accent）と同一にして色数を増やさない。
+    static let accent = Color(red: 0.130, green: 0.380, blue: 0.780) // 青
+    /// 正誤だけに使う意味色。アクセント（青）とは分け、不正解は赤で示す。
     static let correct = Color(red: 0.145, green: 0.478, blue: 0.290)
+    static let incorrect = Color(red: 0.780, green: 0.243, blue: 0.114)
+    /// 失敗・破壊的操作の意味色（不正解と同一の赤）。
+    static let danger = incorrect
     static let star = Color(red: 0.780, green: 0.553, blue: 0.102)
     static let radius: CGFloat = 16
     static let radiusS: CGFloat = 12
@@ -131,14 +134,14 @@ struct ProgressTrack: View {
     }
 }
 
-/// 成績の値（+n / -n）。正は緑、負は朱、0は控えめに。
+/// 成績の値（+n / -n）。正は緑、負は赤、0は控えめに。
 struct ScoreMark: View {
     let score: Int
     var body: some View {
         Text(score > 0 ? "+\(score)" : "\(score)")
             .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(score > 0 ? Theme.correct
-                             : score < 0 ? Theme.accent : Color.secondary)
+                             : score < 0 ? Theme.incorrect : Color.secondary)
     }
 }
 
@@ -157,5 +160,51 @@ struct LoadingOverlay: View {
                         in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+/// 完了・失敗の知らせ。alertで操作を止めず、画面下のバナーで示して閉じられる。
+struct NoticeBanner: View {
+    let title: String
+    var message: String = ""
+    var systemImage: String = "checkmark.circle.fill"
+    var tint: Color = Theme.accent
+    var onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.spaceS) {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                if !message.isEmpty {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Theme.spaceS)
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("知らせを閉じる")
+        }
+        .padding(.leading, Theme.spaceM)
+        .padding(.vertical, Theme.spaceS)
+        .background(.regularMaterial,
+                    in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, Theme.spaceM)
+        .padding(.bottom, Theme.spaceS)
+        .accessibilityElement(children: .contain)
     }
 }

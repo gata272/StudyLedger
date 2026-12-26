@@ -6,8 +6,18 @@ struct QuestionListView: View {
     @ObservedObject var store: SetStore
     let setID: String
 
-    @State private var editing: Question? = nil
-    @State private var adding = false
+    /// 追加・編集は同じ編集画面なので、sheetは1つにまとめる。
+    private enum EditTarget: Identifiable {
+        case new
+        case existing(Question)
+        var id: String {
+            switch self {
+            case .new: return "new"
+            case .existing(let q): return "q-\(q.number)"
+            }
+        }
+    }
+    @State private var editTarget: EditTarget? = nil
     @State private var searchText = ""
 
     private var set: LoadedSet? {
@@ -24,7 +34,7 @@ struct QuestionListView: View {
                     } description: {
                         Text("右上の＋から、表面・裏面・解説を入れて追加できます。")
                     } actions: {
-                        Button("問題を追加") { adding = true }
+                        Button("問題を追加") { editTarget = .new }
                             .primaryButton()
                     }
                 } else if !searchText.isEmpty && displayed.isEmpty {
@@ -34,7 +44,7 @@ struct QuestionListView: View {
                         Section {
                             ForEach(displayed) { q in
                                 QuestionRowView(question: q, score: set.stats[q.number]?.score ?? 0) {
-                                    editing = q
+                                    editTarget = .existing(q)
                                 } onToggleStar: {
                                     store.toggleStar(setID: setID, questionNumber: q.number)
                                 }
@@ -63,22 +73,24 @@ struct QuestionListView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    adding = true
+                    editTarget = .new
                 } label: {
                     Label("問題を追加", systemImage: "plus")
                 }
             }
         }
-        .sheet(isPresented: $adding) {
-            QuestionEditView(question: Question(number: (set?.questions.map { $0.number }.max() ?? 0) + 1,
-                                                front: "", back: "", explanation: ""),
-                             sections: set?.sections ?? [], score: 0, isNew: true) { newQuestion in
-                store.addQuestion(setID: setID, question: newQuestion)
-            }
-        }
-        .sheet(item: $editing) { q in
-            QuestionEditView(question: q, sections: set?.sections ?? [], score: set?.stats[q.number]?.score ?? 0) { updated in
-                save(updated)
+        .sheet(item: $editTarget) { target in
+            switch target {
+            case .new:
+                QuestionEditView(question: Question(number: (set?.questions.map { $0.number }.max() ?? 0) + 1,
+                                                    front: "", back: "", explanation: ""),
+                                 sections: set?.sections ?? [], score: 0, isNew: true) { newQuestion in
+                    store.addQuestion(setID: setID, question: newQuestion)
+                }
+            case .existing(let q):
+                QuestionEditView(question: q, sections: set?.sections ?? [], score: set?.stats[q.number]?.score ?? 0) { updated in
+                    save(updated)
+                }
             }
         }
     }
@@ -155,7 +167,7 @@ private struct QuestionEditView: View {
                         Spacer()
                         Text(score > 0 ? "+\(score)" : "\(score)")
                             .font(.headline)
-                            .foregroundStyle(score > 0 ? Theme.correct : (score < 0 ? Theme.accent : Color.secondary))
+                            .foregroundStyle(score > 0 ? Theme.correct : (score < 0 ? Theme.incorrect : Color.secondary))
                     }
                     if score < 0 {
                         Text("値がマイナスのため「間違えた問題」として扱われます")

@@ -128,7 +128,7 @@ struct SeigoRootView: View {
                                         if set.wrongRemaining > 0 {
                                             Label("間違い残り \(set.wrongRemaining)問",
                                                   systemImage: "arrow.counterclockwise")
-                                                .foregroundStyle(Theme.accent)
+                                                .foregroundStyle(Theme.incorrect)
                                         }
                                         if set.starredCount > 0 {
                                             Label("\(set.starredCount)問", systemImage: "star.fill")
@@ -283,9 +283,6 @@ struct SeigoRootView: View {
             .sheet(item: $shareItem) { item in
                 ActivityView(activityItems: [item.url])
             }
-            .sheet(isPresented: $showStats) {
-                StatsView()
-            }
             .sheet(isPresented: $showRestorePicker) {
                 DocumentPicker { url in
                     showRestorePicker = false
@@ -316,26 +313,27 @@ struct SeigoRootView: View {
             .overlay {
                 if isImporting { LoadingOverlay(text: "読み込み中…") }
             }
-            .alert("読み込めませんでした", isPresented: Binding(
-                get: { importError != nil },
-                set: { if !$0 { importError = nil } }
-            )) {
-                Button("OK") { importError = nil }
-            } message: {
-                Text(importError ?? "")
-            }
-            .alert("お知らせ", isPresented: Binding(
-                get: { importNotice != nil },
-                set: { if !$0 { importNotice = nil } }
-            )) {
-                Button("OK") { importNotice = nil }
-            } message: {
-                Text(importNotice ?? "")
+            .overlay(alignment: .bottom) {
+                VStack(spacing: Theme.spaceS) {
+                    if let importError {
+                        NoticeBanner(title: "読み込めませんでした", message: importError,
+                                     systemImage: "exclamationmark.circle.fill",
+                                     tint: Theme.danger) { self.importError = nil }
+                    }
+                    if let importNotice {
+                        NoticeBanner(title: "お知らせ", message: importNotice) {
+                            self.importNotice = nil
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("問題集")
         .searchable(text: $query, prompt: "問題集を探す")
-        .sheet(isPresented: $showNewSet) {
+        .navigationDestination(isPresented: $showStats) {
+            StatsView()
+        }
+        .navigationDestination(isPresented: $showNewSet) {
             newSetView
         }
         .navigationDestination(for: String.self) { setID in
@@ -352,7 +350,6 @@ struct SeigoRootView: View {
     // MARK: - 新規作成（ZIPなし）
 
     private var newSetView: some View {
-        NavigationStack {
             Form {
                 Section("問題集の名前") {
                     TextField("例: 自分用英単語", text: $newSetName)
@@ -382,7 +379,6 @@ struct SeigoRootView: View {
                     .disabled(newSetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-        }
     }
 
     // MARK: - 名前変更
