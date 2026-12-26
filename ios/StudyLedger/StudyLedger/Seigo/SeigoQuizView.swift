@@ -167,7 +167,7 @@ struct QuizView: View {
     /// 問題文と（回答後の）答え・解説の表示部分。通常モードと片手モードで共用する。
     /// 答えを見る形式では、カード自体のタップでも答えを開ける（下のボタンまで指を運ばない）。
     private func questionContent(_ q: Question, mode: AnswerMode) -> some View {
-        VStack(alignment: .leading, spacing: Theme.spaceM) {
+        VStack(alignment: .leading, spacing: Theme.spaceS) {
             Text(q.front)
                 .font(.system(.title3, design: .serif).weight(.medium))
                 .lineSpacing(6)
@@ -192,7 +192,7 @@ struct QuizView: View {
                     if !q.explanation.isEmpty {
                         Text(q.explanation)
                             .font(.callout)
-                            .lineSpacing(4)
+                            .lineSpacing(2)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -202,10 +202,10 @@ struct QuizView: View {
                             : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(Theme.spaceL)
+        // ボックスで囲わず画面幅いっぱいに置く（囲むと余白と行数が増えスクロールが長くなる）
+        .padding(.horizontal, Theme.spaceM)
+        .padding(.vertical, Theme.spaceS)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ledgerSurface()
-        .padding(Theme.spaceM)
         .contentShape(Rectangle())
         .onTapGesture {
             if case .reveal(_) = mode, !graded {
@@ -467,7 +467,7 @@ struct QuizView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
-        .frame(width: 124)
+        .frame(width: 116)
         .background(.bar)
     }
 
