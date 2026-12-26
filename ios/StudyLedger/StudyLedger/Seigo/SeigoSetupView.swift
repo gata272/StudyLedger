@@ -4,6 +4,9 @@ import UIKit
 struct SetupView: View {
     @ObservedObject var store: SetStore
     let setID: String
+    /// ホームの「続きから」経由なら、設定画面を挟まずそのまま再開する
+    var autoResume = false
+    @Environment(\.dismiss) private var dismiss
 
     @State private var starOnly = false // スター付きのみに絞る
     @State private var valueFilterEnabled = false // 値で絞り込むかどうか
@@ -468,6 +471,10 @@ struct SetupView: View {
                     }
                     loadSetupIfNeeded(set)
                     savedSession = QuizSessionStore.load()
+                    if autoResume && hasResumableSession && !startResume {
+                        // 表示直後の遷移は取りこぼされることがあるため1フレーム遅らせる
+                        DispatchQueue.main.async { startResume = true }
+                    }
                 }
                 .onChange(of: starOnly) { _, _ in saveSetup() }
                 .onChange(of: valueFilterEnabled) { _, _ in saveSetup() }
@@ -501,12 +508,27 @@ struct SetupView: View {
                     QuizView(store: store, setID: setID, questions: selectedQuestions)
                 }
                 .navigationDestination(isPresented: $startResume) {
-                    if let saved = savedSession {
+                    if let saved = savedSession, !resumeQuestions(saved).isEmpty {
                         QuizView(store: store, setID: setID,
                                  questions: resumeQuestions(saved),
                                  initialIndex: resumeIndex(saved),
                                  initialResults: resumeResults(saved),
                                  initialGraded: saved.currentGraded == true)
+                    } else {
+                        ContentUnavailableView {
+                            Label("続きを再開できませんでした", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text("保存されていた続きが見つからないか、対象の問題が問題集から消えています。")
+                        } actions: {
+                            Button("戻る") { startResume = false }
+                                .primaryButton()
+                            Button("続きを破棄する", role: .destructive) {
+                                QuizSessionStore.clear()
+                                savedSession = nil
+                                startResume = false
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                 }
                 .confirmationDialog("前回の続きがあります", isPresented: $showResumePrompt, titleVisibility: .visible) {
@@ -525,7 +547,14 @@ struct SetupView: View {
                     }
                 }
             } else {
-                ContentUnavailableView("問題集が見つかりません", systemImage: "questionmark.folder")
+                ContentUnavailableView {
+                    Label("問題集が見つかりません", systemImage: "questionmark.folder")
+                } description: {
+                    Text("この問題集は削除されたか、まだ読み込まれていません。")
+                } actions: {
+                    Button("ホームに戻る") { dismiss() }
+                        .primaryButton()
+                }
             }
         }
         .navigationTitle("")
