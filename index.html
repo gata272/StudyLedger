@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#007aff">
+<title>単語カード</title>
+<style>
+:root{
+  --accent:#007aff; --danger:#ff3b30; --correct:#34c759;
+  --bg:#f2f2f7; --card:#fff; --text:#1c1c1e; --sub:#6e6e73;
+  --line:rgba(60,60,67,.14); --chip:rgba(118,118,128,.12);
+  --tab-bg:rgba(249,249,249,.88);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#000; --card:#1c1c1e; --text:#f2f2f7; --sub:#98989f;
+    --line:rgba(84,84,88,.4); --chip:rgba(118,118,128,.28);
+    --tab-bg:rgba(22,22,24,.88);
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  background:var(--bg); color:var(--text);
+  padding-bottom:calc(64px + env(safe-area-inset-bottom));
+}
+.wrap{max-width:640px;margin:0 auto;padding:12px 16px 24px}
+h1{font-size:20px;margin:8px 0 12px}
+h2{font-size:15px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spacer{flex:1}
+.sub{color:var(--sub);font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+button{font:inherit;border:0;background:none;color:var(--accent);cursor:pointer;padding:8px 4px;min-height:44px}
+button:active{opacity:.6}
+.btn{background:var(--accent);color:#fff;border-radius:10px;padding:10px 16px;font-weight:600;min-height:44px}
+.btn:disabled{opacity:.4}
+.btn-ghost{background:var(--chip);color:var(--text);border-radius:10px;padding:10px 14px;font-weight:600;min-height:44px}
+.btn-danger{color:var(--danger)}
+textarea,input[type=text]{
+  font:inherit;color:var(--text);background:var(--card);
+  border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;
+}
+textarea{min-height:120px;resize:vertical;line-height:1.6}
+select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;max-width:100%}
+.seg{display:flex;background:var(--chip);border-radius:10px;padding:2px}
+.seg button{flex:1;border-radius:8px;color:var(--text);min-height:36px;padding:6px 4px;font-size:14px}
+.seg button.on{background:var(--card);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+/* 単語チップ */
+.words{line-height:2.1;font-size:17px;word-break:break-word}
+.w{border-radius:6px;padding:2px 5px;margin:0 1px;cursor:pointer;min-height:0;color:var(--text)}
+.w.known{color:var(--sub);opacity:.45}
+.w.card{background:var(--accent);color:#fff}
+.w.phrase{text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 60%,transparent);text-underline-offset:3px}
+.freq{display:flex;flex-wrap:wrap;gap:6px}
+.freq button{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:999px;padding:6px 12px;min-height:36px;font-size:13px;color:var(--text)}
+/* カード一覧 */
+.mcard{display:flex;gap:8px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.mcard:last-child{border-bottom:0}
+.mcard .lemma{font-weight:700;font-size:16px}
+.mcard .ctx{color:var(--sub);font-size:12px;margin-top:2px}
+.mcard input{flex:1;min-width:0}
+.icon-btn{color:var(--sub);padding:8px;min-height:44px;min-width:44px}
+/* 問題集 */
+.setrow{display:flex;align-items:center;gap:8px;padding:6px 0}
+.setrow .name{flex:1;font-weight:600;text-align:left;color:var(--text);padding:8px 0}
+.quiz-face{font-size:26px;font-weight:700;text-align:center;padding:36px 12px 8px;word-break:break-word}
+.quiz-back{font-size:20px;text-align:center;padding:8px 12px;word-break:break-word}
+.quiz-note{color:var(--sub);font-size:14px;text-align:center;padding:4px 12px 20px;white-space:pre-wrap;word-break:break-word}
+.quiz-btns{display:flex;gap:12px;padding:8px 4px 4px}
+.quiz-btns button{flex:1;border-radius:14px;padding:16px;font-size:20px;font-weight:700;min-height:60px}
+.btn-x{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.btn-o{background:color-mix(in srgb,var(--correct) 16%,transparent);color:var(--correct)}
+.score-pos{color:var(--correct)} .score-neg{color:var(--danger)}
+label.check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px}
+label.check input{width:20px;height:20px;accent-color:var(--accent)}
+/* タブバー */
+.tabbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:10;
+  background:var(--tab-bg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-top:1px solid var(--line);
+  display:flex;padding-bottom:env(safe-area-inset-bottom);
+}
+.tabbar button{flex:1;color:var(--sub);font-size:12px;padding:8px 0 6px;min-height:56px}
+.tabbar button .ic{display:block;font-size:20px;line-height:1.2}
+.tabbar button.on{color:var(--accent);font-weight:600}
+.hidden{display:none!important}
+.empty{color:var(--sub);text-align:center;padding:28px 12px;font-size:14px}
+.toast{
+  position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  background:rgba(28,28,30,.92);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;
+  opacity:0;pointer-events:none;transition:opacity .25s;z-index:20;max-width:90vw;text-align:center;
+}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>単語カード</h1>
+
+  <!-- ===== 長文タブ ===== -->
+  <section id="tab-mining">
+    <div class="card">
+      <div class="row">
+        <select id="passageSel" aria-label="長文を選ぶ"></select>
+        <button id="newPassageBtn">＋新しい長文</button>
+        <div class="spacer"></div>
+        <button id="delPassageBtn" class="btn-danger">削除</button>
+      </div>
+      <div style="height:8px"></div>
+      <input type="text" id="passageTitle" placeholder="タイトル（例: 北大2024 第1問）">
+      <div style="height:8px"></div>
+      <textarea id="passageText" placeholder="英文を貼り付けると、単語ごとの本文が出ます。" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <div style="height:8px"></div>
+      <div class="seg" id="modeSeg">
+        <button data-mode="unknown" class="on">未知語</button>
+        <button data-mode="known">既知語</button>
+      </div>
+      <p class="sub" id="modeHint">知らない単語をタップでカード化。もう一度で外れます。</p>
+    </div>
+
+    <div class="card hidden" id="statsCard">
+      <div class="row">
+        <strong class="num" id="unknownRate"></strong>
+        <span class="sub num" id="unknownDetail"></span>
+        <div class="spacer"></div>
+        <button id="bulkBtn" class="hidden">頻出をまとめてカード化</button>
+      </div>
+      <div class="freq" id="freqList" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card hidden" id="wordsCard">
+      <div class="row"><strong>本文</strong><span class="sub num" id="wordsMeta"></span></div>
+      <div class="words" id="words"></div>
+    </div>
+
+    <h2>カード <span class="sub num" id="cardCount"></span></h2>
+    <div class="card" id="cardListCard">
+      <div id="cardList"></div>
+      <div class="empty hidden" id="cardEmpty">本文の単語をタップすると、ここにカードが並びます。</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="exportBtn">CSVを書き出す</button>
+      <button class="btn-ghost" id="toQuizBtn">このカードで問題集を作る</button>
+    </div>
+  </section>
+
+  <!-- ===== 問題集タブ ===== -->
+  <section id="tab-quiz" class="hidden">
+    <div id="quizHome">
+      <h2>問題集</h2>
+      <div class="card" id="setListCard">
+        <div id="setList"></div>
+        <div class="empty hidden" id="setEmpty">CSVを読み込むか、手入力で作れます。</div>
+      </div>
+      <div class="row">
+        <button class="btn" id="importBtn">CSVを読み込む</button>
+        <button class="btn-ghost" id="newSetBtn">手入力で作る</button>
+        <input type="file" id="csvFile" accept=".csv,text/csv" class="hidden">
+      </div>
+    </div>
+
+    <div id="quizPlay" class="hidden">
+      <div class="row">
+        <button id="quizBackBtn">‹ 問題集</button>
+        <div class="spacer"></div>
+        <span class="sub num" id="quizProgress"></span>
+      </div>
+      <h2 id="quizSetName" style="margin-top:4px"></h2>
+      <label class="check"><input type="checkbox" id="wrongOnly"> 間違いだけ出題</label>
+      <div class="card">
+        <div class="quiz-face" id="quizFace"></div>
+        <div class="quiz-back hidden" id="quizBack"></div>
+        <div class="quiz-note hidden" id="quizNote"></div>
+        <div id="quizRevealWrap" style="text-align:center;padding-bottom:16px">
+          <button class="btn-ghost" id="revealBtn">答えを見る</button>
+        </div>
+        <div class="quiz-btns hidden" id="quizBtns">
+          <button class="btn-x" id="btnX">×</button>
+          <button class="btn-o" id="btnO">○</button>
+        </div>
+        <div class="empty hidden" id="quizDone"></div>
+      </div>
+      <div class="row">
+        <button id="shuffleBtn">シャッフルして最初から</button>
+        <div class="spacer"></div>
+        <button id="addQBtn">＋問題を追加</button>
+      </div>
+      <div id="addQForm" class="card hidden">
+        <input type="text" id="addFront" placeholder="表面">
+        <div style="height:8px"></div>
+        <input type="text" id="addBack" placeholder="裏面">
+        <div style="height:8px"></div>
+        <input type="text" id="addNote" placeholder="解説（任意）">
+        <div style="height:8px"></div>
+        <div class="row">
+          <button class="btn" id="addQSave">追加</button>
+          <button id="addQCancel">キャンセル</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav class="tabbar">
+  <button id="tabBtnMining" class="on"><span class="ic">📄</span>長文</button>
+  <button id="tabBtnQuiz"><span class="ic">🃏</span>問題集</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+let toastTimer = null;
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ===== 原形化（簡易ルール） ===== */
+const IRREGULAR = {
+  am:"be",is:"be",are:"be",was:"be",were:"be",been:"be",being:"be",
+  has:"have",had:"have",does:"do",did:"do",done:"do",
+  went:"go",gone:"go",came:"come",took:"take",taken:"take",saw:"see",seen:"see",
+  gave:"give",given:"give",found:"find",thought:"think",brought:"bring",bought:"buy",
+  taught:"teach",caught:"catch",felt:"feel",kept:"keep",left:"leave",met:"meet",
+  ran:"run",sat:"sit",spoke:"speak",spoken:"speak",wrote:"write",written:"write",
+  read:"read",knew:"know",known:"know",grew:"grow",grown:"grow",began:"begin",
+  chose:"choose",chosen:"choose",drove:"drive",fell:"fall",forgot:"forget",
+  got:"get",gotten:"get",held:"hold",led:"lead",lost:"lose",made:"make",
+  paid:"pay",said:"say",sold:"sell",sent:"send",spent:"spend",stood:"stand",
+  told:"tell",understood:"understand",won:"win",children:"child",men:"man",
+  women:"woman",people:"person",feet:"foot",teeth:"tooth",mice:"mouse",
+  better:"good",best:"good",worse:"bad",worst:"bad",more:"much",most:"much",
+  less:"little",least:"little"
+};
+function undouble(stem){
+  if (stem.length >= 3 && stem[stem.length-1] === stem[stem.length-2] &&
+      !"aeiou".includes(stem[stem.length-1]) && !"lsz".includes(stem[stem.length-1]))
+    return stem.slice(0, -1);
+  return stem;
+}
+function needsE(stem){ // mak→make, hop→hope 型（子音+母音+子音で終わる短い語幹）
+  return /^[^aeiou]*[aeiou][^aeiouwxy]$/.test(stem) && stem.length <= 4;
+}
+function lemma(raw){
+  let w = raw.toLowerCase().replace(/'s$/,"").replace(/'$/,"");
+  if (IRREGULAR[w]) return IRREGULAR[w];
+  if (w.length <= 3) return w;
+  if (w.endsWith("ies") && w.length > 4) return w.slice(0,-3) + "y";       // studies→study
+  if (w.endsWith("ied") && w.length > 4) return w.slice(0,-3) + "y";       // studied→study
+  if (w.endsWith("ying")) return w.slice(0,-4) + "ie";                     // lying→lie
+  if (w.endsWith("ing") && w.length > 5){
+    let stem = undouble(w.slice(0,-3));
+    if (needsE(stem)) stem += "e";
+    return stem;                                                           // making→make, running→run
+  }
+  if (w.endsWith("ed") && w.length > 4){
+    if (w.endsWith("eed")) return w.slice(0,-1);                            // agreed→agree
+    let stem = undouble(w.slice(0,-2));
+    if (needsE(stem)) stem += "e";
+    return stem;                                                           // hoped→hope, stopped→stop
+  }
+  if (/(s|x|z|ch|sh)es$/.test(w)) return w.slice(0,-2);                    // watches→watch
+  if (w.endsWith("ves")) return w.slice(0,-3) + "f";                       // leaves→leaf
+  if (w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is"))
+    return w.slice(0,-1);                                                  // books→book
+  if (w.endsWith("er") && w.length > 5 && needsE(undouble(w.slice(0,-2)))) return undouble(w.slice(0,-2)) + "e";
+  if (w.endsWith("est") && w.length > 6 && needsE(undouble(w.slice(0,-3)))) return undouble(w.slice(0,-3)) + "e";
+  return w;
+}
+
+/* ===== 熟語・句動詞 ===== */
+const PHRASES = [
+  "look forward to","come up with","put up with","get rid of","take care of","take part in",
+  "make use of","take advantage of","in terms of","in spite of","because of","instead of",
+  "in order to","as well as","as soon as","as long as","in addition to","in addition",
+  "on the other hand","for example","for instance","in fact","in general","in particular",
+  "as a result","in other words","look up","look into","look after","look for","look at",
+  "look like","look out","look back","give up","give in","give away","give off","take off",
+  "take on","take over","take place","take into account","take account of","get up","get on",
+  "get off","get over","get through","get along","get away","get back","get out","come up",
+  "come out","come back","come across","come from","come to","go on","go through","go back",
+  "go out","go over","go ahead","put on","put off","put out","put forward","set up","set out",
+  "set off","bring about","bring up","bring out","carry out","carry on","find out","figure out",
+  "point out","work out","turn out","turn on","turn off","turn into","turn to","break down",
+  "break into","deal with","cope with","agree with","compare with","result in","result from",
+  "lead to","contribute to","refer to","belong to","apply to","respond to","depend on",
+  "rely on","focus on","base on","consist of","be made of","be made from","be aware of",
+  "be capable of","be responsible for","be likely to","be able to","be about to","have to",
+  "ought to","used to","account for","allow for","call for","ask for","pay attention to",
+  "make sure","make sense","make a difference","take a look","have an effect on",
+  "in charge of","in favor of","at least","at most","at first","at last","in advance",
+  "in detail","in common","in danger","in trouble","on purpose","by chance","by far",
+  "in the long run","more or less","so far","so that"
+].map(p => p.split(" ")).sort((a,b) => b.length - a.length);
+
+function tokenize(text){
+  const sentences = [];
+  let cur = "";
+  for (const ch of text){
+    cur += ch;
+    if (".!?\n".includes(ch)){
+      const t = cur.trim(); if (t) sentences.push(t);
+      cur = "";
+    }
+  }
+  const rest = cur.trim(); if (rest) sentences.push(rest);
+  let raw = [];
+  for (const s of sentences){
+    const re = /[A-Za-z]+(?:'[A-Za-z]+)?/g; let m;
+    while ((m = re.exec(s)) !== null) raw.push({word:m[0], sentence:s});
+  }
+  // 熟語を1トークンにまとめる（同じ文の中だけ）
+  const out = [];
+  for (let i = 0; i < raw.length;){
+    let hit = null;
+    for (const ph of PHRASES){
+      const n = ph.length;
+      if (i + n > raw.length) continue;
+      const slice = raw.slice(i, i + n);
+      if (!slice.every(t => t.sentence === raw[i].sentence)) continue;
+      if (slice.every((t, j) => lemma(t.word) === ph[j])){ hit = ph; break; }
+    }
+    if (hit){
+      const slice = raw.slice(i, i + hit.length);
+      out.push({word:slice.map(t => t.word).join(" "), sentence:raw[i].sentence,
+                lemma:hit.join(" "), isPhrase:true});
+      i += hit.length;
+    } else {
+      out.push({word:raw[i].word, sentence:raw[i].sentence,
+                lemma:lemma(raw[i].word), isPhrase:false});
+      i++;
+    }
+  }
+  return out;
+}
+
+/* ===== 長文タブ ===== */
+let passages = LS.get("mining.passages", []);       // {id,title,text,cards:[{lemma,forms,context,meaning}]}
+let currentID = LS.get("mining.currentID", null);
+let knownWords = new Set(LS.get("mining.knownWords", []));
+let mode = "unknown";
+
+function newPassageObj(){
+  const d = new Date();
+  return {id: Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+          title: "", text: "", cards: [],
+          section: (d.getMonth()+1) + "月" + d.getDate() + "日の長文"};
+}
+if (!passages.length){ const p = newPassageObj(); passages = [p]; currentID = p.id; }
+if (!passages.some(p => p.id === currentID)) currentID = passages[0].id;
+const cur = () => passages.find(p => p.id === currentID);
+function saveMining(){
+  LS.set("mining.passages", passages);
+  LS.set("mining.currentID", currentID);
+  LS.set("mining.knownWords", [...knownWords].sort());
+}
+
+function renderPassageSel(){
+  const sel = $("passageSel");
+  sel.innerHTML = passages.map(p =>
+    `<option value="${esc(p.id)}" ${p.id === currentID ? "selected" : ""}>${esc(p.title || p.section || "無題")}</option>`
+  ).join("");
+}
+function renderMining(){
+  const p = cur();
+  renderPassageSel();
+  if (document.activeElement !== $("passageTitle")) $("passageTitle").value = p.title || "";
+  if (document.activeElement !== $("passageText")) $("passageText").value = p.text || "";
+  const tokens = tokenize(p.text || "");
+  const cardLemmas = new Set(p.cards.map(c => c.lemma));
+
+  // 統計・頻出未知語
+  const stats = $("statsCard");
+  if (tokens.length){
+    stats.classList.remove("hidden");
+    const knownCount = tokens.filter(t => knownWords.has(t.lemma)).length;
+    const rate = Math.round((tokens.length - knownCount) / tokens.length * 100);
+    $("unknownRate").textContent = "未知語率 " + rate + "%";
+    const counts = new Map();
+    for (const t of tokens){
+      if (knownWords.has(t.lemma) || cardLemmas.has(t.lemma)) continue;
+      const e = counts.get(t.lemma) || {lemma:t.lemma, form:t.word, sentence:t.sentence, count:0};
+      e.count++; counts.set(t.lemma, e);
+    }
+    $("unknownDetail").textContent =
+      `既知 ${knownCount}/${tokens.length}語・未知 ${counts.size}種`;
+    const freq = [...counts.values()].filter(e => e.count >= 2)
+      .sort((a,b) => b.count - a.count).slice(0, 12);
+    $("bulkBtn").classList.toggle("hidden", !freq.length);
+    $("bulkBtn").onclick = () => { addCards(freq); };
+    $("freqList").innerHTML = freq.map(e =>
+      `<button data-lemma="${esc(e.lemma)}">${esc(e.lemma)} ×${e.count}</button>`).join("");
+    $("freqList").querySelectorAll("button").forEach((b, i) =>
+      b.onclick = () => addCards([freq[i]]));
+  } else {
+    stats.classList.add("hidden");
+  }
+
+  // 本文チップ
+  const wc = $("wordsCard");
+  if (tokens.length){
+    wc.classList.remove("hidden");
+    $("wordsMeta").textContent = `カード${p.cards.length}枚、既知語${knownWords.size}語`;
+    $("words").innerHTML = tokens.map((t, i) => {
+      const cls = ["w"];
+      if (t.isPhrase) cls.push("phrase");
+      if (cardLemmas.has(t.lemma)) cls.push("card");
+      else if (knownWords.has(t.lemma)) cls.push("known");
+      return `<button class="${cls.join(" ")}" data-i="${i}">${esc(t.word)}</button>`;
+    }).join(" ");
+    $("words").querySelectorAll(".w").forEach(b =>
+      b.onclick = () => tapToken(tokens[Number(b.dataset.i)]));
+  } else {
+    wc.classList.add("hidden");
+  }
+
+  // カード一覧
+  $("cardCount").textContent = p.cards.length ? p.cards.length + "枚" : "";
+  $("cardEmpty").classList.toggle("hidden", p.cards.length > 0);
+  $("cardList").innerHTML = p.cards.map((c, i) => `
+    <div class="mcard">
+      <div style="flex:1;min-width:0">
+        <div class="lemma">${esc(c.lemma)}</div>
+        <div class="ctx">${esc(c.context || "")}</div>
+      </div>
+      <input type="text" data-i="${i}" value="${esc(c.meaning || "")}" placeholder="意味">
+      <button class="icon-btn" data-del="${i}" aria-label="カードを削除">✕</button>
+    </div>`).join("");
+  $("cardList").querySelectorAll("input").forEach(inp =>
+    inp.oninput = () => { cur().cards[Number(inp.dataset.i)].meaning = inp.value; saveMining(); });
+  $("cardList").querySelectorAll("[data-del]").forEach(b =>
+    b.onclick = () => { cur().cards.splice(Number(b.dataset.del), 1); saveMining(); renderMining(); });
+}
+
+function tapToken(t){
+  const p = cur();
+  if (mode === "known"){
+    if (knownWords.has(t.lemma)) knownWords.delete(t.lemma);
+    else { knownWords.add(t.lemma); p.cards = p.cards.filter(c => c.lemma !== t.lemma); }
+  } else {
+    const i = p.cards.findIndex(c => c.lemma === t.lemma);
+    if (i >= 0) p.cards.splice(i, 1);
+    else { p.cards.push({lemma:t.lemma, forms:[t.word.toLowerCase()],
+                         context:t.sentence, meaning:""});
+           knownWords.delete(t.lemma); }
+  }
+  saveMining(); renderMining();
+}
+function addCards(entries){
+  const p = cur();
+  const have = new Set(p.cards.map(c => c.lemma));
+  let added = 0;
+  for (const e of entries){
+    if (have.has(e.lemma)) continue;
+    p.cards.push({lemma:e.lemma, forms:[e.form.toLowerCase()],
+                  context:e.sentence, meaning:""});
+    knownWords.delete(e.lemma); added++;
+  }
+  if (added) toast(added + "枚カード化しました");
+  saveMining(); renderMining();
+}
+
+$("passageSel").onchange = e => { currentID = e.target.value; saveMining(); renderMining(); };
+$("newPassageBtn").onclick = () => {
+  const p = newPassageObj(); passages.unshift(p); currentID = p.id;
+  saveMining(); renderMining(); $("passageText").focus();
+};
+$("delPassageBtn").onclick = () => {
+  if (!confirm("この長文とカードを削除しますか？")) return;
+  passages = passages.filter(p => p.id !== currentID);
+  if (!passages.length) passages = [newPassageObj()];
+  currentID = passages[0].id;
+  saveMining(); renderMining();
+};
+$("passageTitle").oninput = e => { cur().title = e.target.value; saveMining(); renderPassageSel(); };
+let textTimer = null;
+$("passageText").oninput = e => {
+  cur().text = e.target.value; saveMining();
+  clearTimeout(textTimer); textTimer = setTimeout(renderMining, 300);
+};
+$("modeSeg").querySelectorAll("button").forEach(b => b.onclick = () => {
+  mode = b.dataset.mode;
+  $("modeSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  $("modeHint").textContent = mode === "unknown"
+    ? "知らない単語をタップでカード化。もう一度で外れます。"
+    : "知っている単語をタップすると薄くなります。";
+});
+
+/* CSV書き出し（番号,表面,裏面,解説,セクション） */
+const csvField = s => '"' + String(s ?? "").replace(/"/g, '""') + '"';
+function cardsToCSV(p){
+  const lines = ["番号,表面,裏面,解説,セクション"];
+  p.cards.forEach((c, i) => {
+    const note = c.context || (c.forms || []).join(" / ");
+    lines.push([i + 1, c.lemma, c.meaning || "", note, p.title || p.section]
+      .map(csvField).join(","));
+  });
+  return lines.join("\n") + "\n";
+}
+$("exportBtn").onclick = () => {
+  const p = cur();
+  if (!p.cards.length){ toast("カードがまだありません"); return; }
+  const blob = new Blob(["\uFEFF" + cardsToCSV(p)], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "seigo-" + (p.title || p.section || "cards") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("toQuizBtn").onclick = () => {
+  const p = cur();
+  if (!p.cards.length){ toast("カードがまだありません"); return; }
+  const name = p.title || p.section;
+  quizSets.unshift({id: newId(), name,
+    questions: p.cards.map(c => ({front:c.lemma, back:c.meaning || "",
+      note:c.context || "", section:name, score:0, starred:false}))});
+  saveQuiz(); toast("問題集「" + name + "」を作りました");
+  switchTab("quiz"); renderSetList();
+};
+
+/* ===== 問題集タブ ===== */
+let quizSets = LS.get("quiz.sets", []);   // {id,name,questions:[{front,back,note,section,score,starred}]}
+let quizState = LS.get("quiz.state", {}); // setID -> {order:[idx], pos, wrongOnly}
+let activeSetID = null;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+function saveQuiz(){ LS.set("quiz.sets", quizSets); LS.set("quiz.state", quizState); }
+const activeSet = () => quizSets.find(s => s.id === activeSetID);
+
+function renderSetList(){
+  $("setEmpty").classList.toggle("hidden", quizSets.length > 0);
+  $("setList").innerHTML = quizSets.map(s => {
+    const wrong = s.questions.filter(q => q.score < 0).length;
+    return `<div class="setrow">
+      <button class="name" data-open="${esc(s.id)}">${esc(s.name)}
+        <span class="sub num">${s.questions.length}問${wrong ? "・間違い" + wrong : ""}</span>
+      </button>
+      <button data-export="${esc(s.id)}">CSV</button>
+      <button class="btn-danger" data-delset="${esc(s.id)}">削除</button>
+    </div>`;
+  }).join("");
+  $("setList").querySelectorAll("[data-open]").forEach(b =>
+    b.onclick = () => openSet(b.dataset.open));
+  $("setList").querySelectorAll("[data-delset]").forEach(b =>
+    b.onclick = () => {
+      if (!confirm("この問題集を削除しますか？")) return;
+      quizSets = quizSets.filter(s => s.id !== b.dataset.delset);
+      delete quizState[b.dataset.delset];
+      saveQuiz(); renderSetList();
+    });
+  $("setList").querySelectorAll("[data-export]").forEach(b =>
+    b.onclick = () => {
+      const s = quizSets.find(x => x.id === b.dataset.export);
+      const lines = ["番号,表面,裏面,解説,セクション"];
+      s.questions.forEach((q, i) =>
+        lines.push([i + 1, q.front, q.back, q.note || "", q.section || s.name]
+          .map(csvField).join(",")));
+      const blob = new Blob(["\uFEFF" + lines.join("\n") + "\n"], {type:"text/csv;charset=utf-8"});
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = s.name + ".csv"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+}
+
+/* CSV読み込み */
+function parseCSV(text){
+  const rows = []; let row = [], field = "", inQ = false;
+  text = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if (inQ){
+      if (ch === '"'){ if (text[i+1] === '"'){ field += '"'; i++; } else inQ = false; }
+      else field += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ","){ row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r"){
+      if (ch === "\r" && text[i+1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.some(f => f.trim() !== "")) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some(f => f.trim() !== "")) rows.push(row);
+  return rows;
+}
+$("importBtn").onclick = () => $("csvFile").click();
+$("csvFile").onchange = e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  file.text().then(text => {
+    const rows = parseCSV(text);
+    if (!rows.length){ toast("読み込める行がありませんでした"); return; }
+    let start = 0;
+    if (/番号|表面/.test(rows[0].join(","))) start = 1;   // ヘッダー行
+    const questions = [];
+    for (let i = start; i < rows.length; i++){
+      const r = rows[i];
+      // 番号,表面,裏面,解説,セクション（番号なしの4列も許容）
+      const hasNum = r.length >= 5 || /^\d+$/.test((r[0] || "").trim());
+      const front = (hasNum ? r[1] : r[0]) || "";
+      if (!front.trim()) continue;
+      questions.push({front: front.trim(),
+        back: ((hasNum ? r[2] : r[1]) || "").trim(),
+        note: ((hasNum ? r[3] : r[2]) || "").trim(),
+        section: ((hasNum ? r[4] : r[3]) || "").trim(),
+        score: 0, starred: false});
+    }
+    if (!questions.length){ toast("問題が見つかりませんでした"); return; }
+    const name = file.name.replace(/\.csv$/i, "");
+    quizSets.unshift({id:newId(), name, questions});
+    saveQuiz(); renderSetList();
+    toast("「" + name + "」" + questions.length + "問を読み込みました");
+  }).catch(() => toast("読み込みに失敗しました"));
+};
+$("newSetBtn").onclick = () => {
+  const name = prompt("問題集の名前");
+  if (!name || !name.trim()) return;
+  const s = {id:newId(), name:name.trim(), questions:[]};
+  quizSets.unshift(s); saveQuiz(); renderSetList();
+  openSet(s.id);
+  $("addQForm").classList.remove("hidden");
+};
+
+/* クイズ */
+function buildOrder(set, wrongOnly, shuffle){
+  let idx = set.questions.map((q, i) => i)
+    .filter(i => !wrongOnly || set.questions[i].score < 0);
+  if (shuffle) for (let i = idx.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]];
+  }
+  return idx;
+}
+function openSet(id){
+  activeSetID = id;
+  const set = activeSet();
+  let st = quizState[id];
+  if (!st || !Array.isArray(st.order)){
+    st = {order: buildOrder(set, false, false), pos: 0, wrongOnly: false};
+    quizState[id] = st; saveQuiz();
+  }
+  $("quizHome").classList.add("hidden");
+  $("quizPlay").classList.remove("hidden");
+  $("quizSetName").textContent = set.name;
+  $("wrongOnly").checked = !!st.wrongOnly;
+  $("addQForm").classList.add("hidden");
+  renderQuiz();
+}
+function renderQuiz(){
+  const set = activeSet(); if (!set) return;
+  const st = quizState[activeSetID];
+  const total = st.order.length;
+  const done = st.pos >= total;
+  $("quizProgress").textContent = total ? Math.min(st.pos + 1, total) + " / " + total : "";
+  $("quizFace").classList.toggle("hidden", done || !total);
+  $("quizRevealWrap").classList.toggle("hidden", done || !total);
+  $("quizBack").classList.add("hidden");
+  $("quizNote").classList.add("hidden");
+  $("quizBtns").classList.add("hidden");
+  const doneEl = $("quizDone");
+  if (!total){
+    doneEl.textContent = st.wrongOnly ? "間違えた問題はありません。" : "問題がまだありません。下の「＋問題を追加」から入れられます。";
+    doneEl.classList.remove("hidden");
+    return;
+  }
+  if (done){
+    const wrong = set.questions.filter(q => q.score < 0).length;
+    doneEl.innerHTML = "おわりです。" + (wrong ? `間違いが${wrong}問残っています。` : "間違いはありません。") +
+      `<br><button class="btn" id="againBtn" style="margin-top:12px">もう一度</button>`;
+    doneEl.classList.remove("hidden");
+    $("againBtn").onclick = () => restartQuiz(false);
+    return;
+  }
+  doneEl.classList.add("hidden");
+  const q = set.questions[st.order[st.pos]];
+  $("quizFace").innerHTML = esc(q.front) +
+    (q.score !== 0 ? ` <span class="sub num ${q.score > 0 ? "score-pos" : "score-neg"}">${q.score > 0 ? "+" : ""}${q.score}</span>` : "");
+  $("quizBack").textContent = q.back;
+  $("quizNote").textContent = q.note || "";
+}
+$("revealBtn").onclick = () => {
+  $("quizBack").classList.remove("hidden");
+  if ($("quizNote").textContent) $("quizNote").classList.remove("hidden");
+  $("quizRevealWrap").classList.add("hidden");
+  $("quizBtns").classList.remove("hidden");
+};
+function grade(delta){
+  const set = activeSet(); const st = quizState[activeSetID];
+  const q = set.questions[st.order[st.pos]];
+  if (q) q.score += delta;
+  st.pos++;
+  saveQuiz(); renderQuiz();
+}
+$("btnO").onclick = () => grade(1);
+$("btnX").onclick = () => grade(-1);
+function restartQuiz(shuffle){
+  const set = activeSet(); const st = quizState[activeSetID];
+  st.order = buildOrder(set, st.wrongOnly, shuffle);
+  st.pos = 0; saveQuiz(); renderQuiz();
+}
+$("shuffleBtn").onclick = () => restartQuiz(true);
+$("wrongOnly").onchange = e => {
+  quizState[activeSetID].wrongOnly = e.target.checked;
+  restartQuiz(false);
+};
+$("quizBackBtn").onclick = () => {
+  activeSetID = null;
+  $("quizPlay").classList.add("hidden");
+  $("quizHome").classList.remove("hidden");
+  renderSetList();
+};
+$("addQBtn").onclick = () => $("addQForm").classList.toggle("hidden");
+$("addQCancel").onclick = () => $("addQForm").classList.add("hidden");
+$("addQSave").onclick = () => {
+  const front = $("addFront").value.trim();
+  if (!front){ toast("表面を入れてください"); return; }
+  const set = activeSet();
+  set.questions.push({front, back:$("addBack").value.trim(),
+    note:$("addNote").value.trim(), section:set.name, score:0, starred:false});
+  $("addFront").value = $("addBack").value = $("addNote").value = "";
+  // 出題順の末尾に足して、そのまま続けられるようにする
+  const st = quizState[activeSetID];
+  if (!st.wrongOnly) st.order.push(set.questions.length - 1);
+  saveQuiz(); renderQuiz();
+  toast("追加しました（全" + set.questions.length + "問）");
+  $("addFront").focus();
+};
+
+/* ===== タブ切替 ===== */
+function switchTab(which){
+  $("tab-mining").classList.toggle("hidden", which !== "mining");
+  $("tab-quiz").classList.toggle("hidden", which !== "quiz");
+  $("tabBtnMining").classList.toggle("on", which === "mining");
+  $("tabBtnQuiz").classList.toggle("on", which === "quiz");
+  window.scrollTo(0, 0);
+}
+$("tabBtnMining").onclick = () => switchTab("mining");
+$("tabBtnQuiz").onclick = () => { switchTab("quiz"); if (!activeSetID) renderSetList(); };
+
+renderMining();
+renderSetList();
+</script>
+</body>
+</html>
