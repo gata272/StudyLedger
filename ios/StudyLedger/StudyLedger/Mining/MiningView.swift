@@ -300,6 +300,19 @@ final class MiningStore: ObservableObject {
         }
     }
 
+    /// 頻出未知語などをまとめてカード化する（既存カード・既知語は除く）。
+    func addCards(_ entries: [(lemma: String, form: String, sentence: String)]) {
+        let existing = selectedLemmas
+        var added: [MiningCard] = []
+        for entry in entries where !existing.contains(entry.lemma) {
+            added.append(MiningCard(lemma: entry.lemma,
+                                    forms: [entry.form.lowercased()],
+                                    context: entry.sentence, meaning: ""))
+            knownWords.remove(entry.lemma)
+        }
+        if !added.isEmpty { cards.append(contentsOf: added) }
+    }
+
     func toggleKnown(word: String) {
         let lemma = Lemmatizer.lemma(of: word)
         if knownWords.contains(lemma) {
@@ -817,6 +830,86 @@ struct MiningView: View {
         timerResult = "\(elapsedText(from: start, to: Date()))で\(tokens.count)語、\(wpm) wpm"
     }
 
+    /// 未知語率と頻出未知語。既知語マークが進むほど率が下がる。
+    private var unknownStats: (total: Int, known: Int, unknownDistinct: Int,
+                               frequent: [(lemma: String, form: String,
+                                           sentence: String, count: Int)]) {
+        let all = tokens
+        let knownCount = all.filter { store.knownWords.contains($0.lemma) }.count
+        var counts: [String: (form: String, sentence: String, count: Int)] = [:]
+        for token in all
+        where !store.knownWords.contains(token.lemma)
+            && !store.selectedLemmas.contains(token.lemma) {
+            if var entry = counts[token.lemma] {
+                entry.count += 1
+                counts[token.lemma] = entry
+            } else {
+                counts[token.lemma] = (token.word, token.sentence, 1)
+            }
+        }
+        let frequent = counts
+            .map { (lemma: $0.key, form: $0.value.form,
+                    sentence: $0.value.sentence, count: $0.value.count) }
+            .filter { $0.count >= 2 }
+            .sorted { $0.count > $1.count }
+        return (all.count, knownCount, counts.count, Array(frequent.prefix(12)))
+    }
+
+    @ViewBuilder
+    private var unknownStatsSection: some View {
+        let stats = unknownStats
+        if stats.total > 0 {
+            let unknownRate = Double(stats.total - stats.known) / Double(stats.total)
+            VStack(alignment: .leading, spacing: Theme.spaceS) {
+                HStack(spacing: Theme.spaceM) {
+                    Text("未知語率 \(Int((unknownRate * 100).rounded()))%")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text("既知 \(stats.known)/\(stats.total)語・未知 \(stats.unknownDistinct)種")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !stats.frequent.isEmpty {
+                        Button("頻出をまとめてカード化") {
+                            store.addCards(stats.frequent.map {
+                                (lemma: $0.lemma, form: $0.form, sentence: $0.sentence)
+                            })
+                            requestTranslationsForEmptyCards()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .frame(minHeight: 44)
+                    }
+                }
+                if !stats.frequent.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        ForEach(stats.frequent, id: \.lemma) { entry in
+                            Button {
+                                store.addCards([(lemma: entry.lemma, form: entry.form,
+                                                 sentence: entry.sentence)])
+                                requestTranslation(for: entry.lemma)
+                            } label: {
+                                Text("\(entry.lemma) ×\(entry.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .padding(.horizontal, 8)
+                                    .frame(minHeight: 32)
+                                    .background(Theme.accent.opacity(0.12))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(entry.lemma)をカード化、\(entry.count)回出現")
+                        }
+                    }
+                }
+            }
+            .padding(Theme.spaceM)
+            .background(Theme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.line, lineWidth: 1)
+            )
+        }
+    }
+
     private var wordSection: some View {
         VStack(alignment: .leading, spacing: Theme.spaceS) {
             SectionLabel(title: "本文", detail: "カード\(store.cards.count)枚、既知語\(store.knownWords.count)語")
@@ -832,6 +925,7 @@ struct MiningView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Theme.line, lineWidth: 1)
             )
+            unknownStatsSection
             Toggle("未知語を際立たせる", isOn: $emphasizeUnknown)
                 .font(.subheadline)
                 .tint(Theme.accent)
