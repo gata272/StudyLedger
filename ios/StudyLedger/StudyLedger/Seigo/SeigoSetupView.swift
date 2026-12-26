@@ -6,6 +6,8 @@ struct SetupView: View {
     let setID: String
     /// ホームの「続きから」経由なら、設定画面を挟まずそのまま再開する
     var autoResume = false
+    /// 「やめる」でホームまで戻るためのコールバック（RootViewのpathを空にする）
+    var onQuitToHome: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     @State private var starOnly = false // スター付きのみに絞る
@@ -24,6 +26,7 @@ struct SetupView: View {
     @State private var startResume = false
     @State private var showResumePrompt = false
     @State private var savedSession: SavedQuizSession? = nil
+    @State private var didAutoResume = false
     @State private var didInitRange = false
     @State private var didLoadSetup = false
     @State private var screenMode = 0 // 0: 出題モード, 1: 編集モード（開いた直後は常に出題モード）
@@ -471,7 +474,10 @@ struct SetupView: View {
                     }
                     loadSetupIfNeeded(set)
                     savedSession = QuizSessionStore.load()
-                    if autoResume && hasResumableSession && !startResume {
+                    // 自動再開は初回表示の1回だけ。「やめる」で戻ってきたonAppearで
+                    // 再びpushすると、画面が一瞬戻ってすぐクイズへ引き戻されてしまう
+                    if autoResume && !didAutoResume && hasResumableSession && !startResume {
+                        didAutoResume = true
                         // 表示直後の遷移は取りこぼされることがあるため1フレーム遅らせる
                         DispatchQueue.main.async { startResume = true }
                     }
@@ -505,7 +511,8 @@ struct SetupView: View {
                 }
                 .animation(Theme.spring, value: screenMode)
                 .navigationDestination(isPresented: $startQuiz) {
-                    QuizView(store: store, setID: setID, questions: selectedQuestions)
+                    QuizView(store: store, setID: setID, questions: selectedQuestions,
+                             onQuitToHome: onQuitToHome)
                 }
                 .navigationDestination(isPresented: $startResume) {
                     if let saved = savedSession, !resumeQuestions(saved).isEmpty {
@@ -513,7 +520,8 @@ struct SetupView: View {
                                  questions: resumeQuestions(saved),
                                  initialIndex: resumeIndex(saved),
                                  initialResults: resumeResults(saved),
-                                 initialGraded: saved.currentGraded == true)
+                                 initialGraded: saved.currentGraded == true,
+                                 onQuitToHome: onQuitToHome)
                     } else {
                         ContentUnavailableView {
                             Label("続きを再開できませんでした", systemImage: "exclamationmark.triangle")
