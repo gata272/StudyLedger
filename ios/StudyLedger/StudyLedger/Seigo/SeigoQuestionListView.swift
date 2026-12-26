@@ -25,7 +25,7 @@ struct QuestionListView: View {
                         Text("右上の＋から、表面・裏面・解説を入れて追加できます。")
                     } actions: {
                         Button("問題を追加") { adding = true }
-                            .buttonStyle(.borderedProminent)
+                            .primaryButton()
                     }
                 } else if !searchText.isEmpty && displayed.isEmpty {
                     ContentUnavailableView.search(text: searchText)
@@ -44,7 +44,7 @@ struct QuestionListView: View {
                             }
                         } header: {
                             if searchText.isEmpty {
-                                Text("タップで編集、右スワイプでスター、左スワイプで削除（全\(set.questions.count)問）")
+                                Text("全\(set.questions.count)問")
                             } else {
                                 Text("検索結果（\(displayed.count)件）")
                             }
@@ -55,6 +55,7 @@ struct QuestionListView: View {
                 ContentUnavailableView("問題集が見つかりません", systemImage: "questionmark.folder")
             }
         }
+        .ledgerBackground()
         .searchable(text: $searchText, prompt: "単語・意味・解説で検索")
         .navigationTitle("問題一覧・編集")
         .navigationBarTitleDisplayMode(.inline)
@@ -154,7 +155,7 @@ private struct QuestionEditView: View {
                         Spacer()
                         Text(score > 0 ? "+\(score)" : "\(score)")
                             .font(.headline)
-                            .foregroundStyle(score > 0 ? Color.green : (score < 0 ? Color.red : Color.secondary))
+                            .foregroundStyle(score > 0 ? Theme.correct : (score < 0 ? Theme.accent : Color.secondary))
                     }
                     if score < 0 {
                         Text("値がマイナスのため「間違えた問題」として扱われます")
@@ -189,6 +190,7 @@ private struct QuestionEditView: View {
                         .lineLimit(3...10)
                 }
             }
+            .ledgerBackground()
             .navigationTitle(isNew ? "問題を追加" : "問題を編集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -225,12 +227,9 @@ private struct QuestionRowView: View {
                     if question.starred {
                         Image(systemName: "star.fill")
                             .font(.caption2)
-                            .foregroundStyle(.yellow)
+                            .foregroundStyle(Theme.star)
                     }
-                    Text(score > 0 ? "+\(score)" : "\(score)")
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(score > 0 ? Color.green : (score < 0 ? Color.red : Color.secondary))
+                    ScoreMark(score: score)
                 }
                 Text(question.front)
                     .lineLimit(2)
@@ -240,7 +239,7 @@ private struct QuestionRowView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let sec = question.section, !sec.isEmpty {
-                    Text("セクション：\(sec)")
+                    Label(sec, systemImage: "folder")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -250,7 +249,7 @@ private struct QuestionRowView: View {
             Button(action: onToggleStar) {
                 Label(question.starred ? "スターを外す" : "スター", systemImage: "star")
             }
-            .tint(.yellow)
+            .tint(Theme.star)
         }
     }
 }

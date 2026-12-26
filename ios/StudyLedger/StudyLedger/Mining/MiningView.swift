@@ -1,5 +1,6 @@
 import SwiftUI
 import Translation
+import UIKit
 
 // MARK: - 原形化
 
@@ -369,11 +370,13 @@ struct FlowLayout: Layout {
 
 struct MiningView: View {
     @EnvironmentObject private var store: MiningStore
-    @State private var mode: Mode = .unknown
+    @AppStorage("mining.mode") private var modeRaw: String = Mode.unknown.rawValue
+    private var mode: Mode { Mode(rawValue: modeRaw) ?? .unknown }
     @State private var shareItem: MiningShareItem? = nil
     @State private var showAddToSet = false
     @State private var addedNotice: String? = nil
-    @State private var emphasizeUnknown = false
+    @AppStorage("mining.emphasizeUnknown") private var emphasizeUnknown = false
+    @State private var showAllPassages = false
     @State private var timerStart: Date? = nil
     @State private var timerResult: String? = nil
     @State private var lastDeleted: (card: MiningCard, index: Int)? = nil
@@ -411,6 +414,7 @@ struct MiningView: View {
                 .padding(Theme.spaceM)
             }
             .background(Theme.pageBackground)
+            .sensoryFeedback(.selection, trigger: store.cards.count)
             .background { translationRunner }
             .background { sentenceTranslationRunner }
             .navigationTitle("長文マイニング")
@@ -514,7 +518,8 @@ struct MiningView: View {
                     .foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(store.passages) { passage in
+                    ForEach(showAllPassages ? store.passages
+                            : Array(store.passages.prefix(3))) { passage in
                         Button {
                             store.openPassage(passage)
                             sentenceOriginal = nil
@@ -554,9 +559,21 @@ struct MiningView: View {
                                 Label("この長文を削除", systemImage: "trash")
                             }
                         }
-                        if passage.id != store.passages.last?.id {
+                        if passage.id != (showAllPassages ? store.passages
+                                          : Array(store.passages.prefix(3))).last?.id {
                             Divider()
                         }
+                    }
+                    if store.passages.count > 3 {
+                        Divider()
+                        Button(showAllPassages ? "閉じる" : "すべて表示（\(store.passages.count)件）") {
+                            withAnimation(reduceMotion ? nil : Theme.spring) {
+                                showAllPassages.toggle()
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
                 .padding(.horizontal, Theme.spaceM)
@@ -661,7 +678,7 @@ struct MiningView: View {
     private var paragraphMemoSection: some View {
         VStack(alignment: .leading, spacing: Theme.spaceS) {
             SectionLabel(title: "段落メモ", detail: "\(paragraphs.count)段落")
-            Text("各段落の主張を一言で。主旨問題の練習になります。")
+            Text("各段落の主張を一言で。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
@@ -694,8 +711,20 @@ struct MiningView: View {
 
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: Theme.spaceS) {
-            SectionLabel(title: "英文を貼り付け",
-                         detail: store.text.isEmpty ? nil : "\(tokens.count)語")
+            HStack {
+                SectionLabel(title: "英文を貼り付け",
+                             detail: store.text.isEmpty ? nil : "\(tokens.count)語")
+                if store.text.isEmpty {
+                    PasteButton(payloadType: String.self) { strings in
+                        if let pasted = strings.first {
+                            store.text = pasted
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .tint(Theme.accent)
+                    .frame(minHeight: 44)
+                }
+            }
             TextEditor(text: $store.text)
                 .scrollContentBackground(.hidden)
                 .font(.body)
@@ -703,7 +732,7 @@ struct MiningView: View {
                 .frame(minHeight: 140)
                 .overlay(alignment: .topLeading) {
                     if store.text.isEmpty {
-                        Text("長文を貼り付けると、下に単語ごとの本文が出ます。知らない単語をタップしてカードにできます。")
+                        Text("長文を貼り付けると、単語ごとの本文が出ます。")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .padding(.top, Theme.spaceS)
@@ -721,16 +750,16 @@ struct MiningView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             HStack(spacing: Theme.spaceM) {
-                Picker("モード", selection: $mode) {
+                Picker("モード", selection: Binding(get: { mode }, set: { modeRaw = $0.rawValue })) {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
             }
             Text(mode == .unknown
-                 ? "知らない単語・熟語をタップするとカードになります。もう一度タップで外れます。"
+                 ? "知らない単語をタップでカード化。もう一度で外れます。"
                  : mode == .known
-                 ? "知っている単語をタップすると薄く表示され、次回からも覚えています。"
-                 : "単語をタップすると、その文の訳が下に出ます。")
+                 ? "知っている単語をタップすると薄くなります。"
+                 : "単語をタップすると文訳が出ます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             timerRow
@@ -831,7 +860,7 @@ struct MiningView: View {
                 requestSentenceTranslation(token.sentence)
                 return
             }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : Theme.spring) {
                 switch mode {
                 case .unknown:
                     if token.isPhrase {
@@ -876,7 +905,7 @@ struct MiningView: View {
     private var cardSection: some View {
         VStack(alignment: .leading, spacing: Theme.spaceS) {
             SectionLabel(title: "カード", detail: "\(store.cards.count)枚")
-            Text("意味は空欄でも追加できます。原形が違うときは見出しを直してください。")
+            Text("意味は空欄でも追加できます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: Theme.spaceS) {
@@ -890,7 +919,7 @@ struct MiningView: View {
                     VStack(alignment: .leading, spacing: Theme.spaceS) {
                         HStack(alignment: .firstTextBaseline) {
                             TextField("原形", text: $card.lemma)
-                                .font(.title3.weight(.semibold))
+                                .font(.system(.title3, design: .serif).weight(.semibold))
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
                             Spacer()
@@ -970,8 +999,7 @@ struct MiningView: View {
                     .frame(minHeight: 44)
             }
             .padding(.horizontal, Theme.spaceM)
-            .background(Theme.cardBackground)
-            .clipShape(Capsule())
+            .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
             .padding(.horizontal, Theme.spaceM)
             .padding(.bottom, Theme.spaceS)
@@ -982,7 +1010,7 @@ struct MiningView: View {
     private func deleteCard(id: String) {
         guard let index = store.cards.firstIndex(where: { $0.id == id }) else { return }
         let removed = store.cards[index]
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : Theme.spring) {
             store.cards.remove(at: index)
             lastDeleted = (card: removed, index: index)
         }
@@ -990,7 +1018,7 @@ struct MiningView: View {
         undoTask = Task {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+            withAnimation(reduceMotion ? nil : Theme.spring) {
                 lastDeleted = nil
             }
         }
@@ -999,7 +1027,7 @@ struct MiningView: View {
     private func restoreDeleted() {
         guard let lastDeleted else { return }
         undoTask?.cancel()
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : Theme.spring) {
             store.cards.insert(lastDeleted.card,
                                at: min(lastDeleted.index, store.cards.count))
             self.lastDeleted = nil

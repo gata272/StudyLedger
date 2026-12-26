@@ -68,7 +68,7 @@ struct SeigoRootView: View {
                         } label: {
                             Text("新しい問題集を作る")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryButton()
                         Button {
                             showPicker = true
                         } label: {
@@ -76,6 +76,9 @@ struct SeigoRootView: View {
                         }
                         .buttonStyle(.bordered)
                     }
+                } else if !query.isEmpty && visibleSets.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                        .background(Theme.pageBackground)
                 } else {
                     List(selection: $selectedIDs) {
                         if let savedSession,
@@ -92,10 +95,13 @@ struct SeigoRootView: View {
                                                 .font(.body.weight(.medium))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
-                                            Text("\(min(savedSession.index + 1, savedSession.numbers.count))問目で止まっています")
+                                            Text("\(min(savedSession.index + 1, savedSession.numbers.count)) / \(savedSession.numbers.count)問目で止まっています")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                                 .monospacedDigit()
+                                            ProgressTrack(fraction: Double(savedSession.results.count)
+                                                          / Double(max(savedSession.numbers.count, 1)))
+                                                .frame(maxWidth: 180)
                                         }
                                         Spacer()
                                         Image(systemName: "chevron.right")
@@ -117,22 +123,33 @@ struct SeigoRootView: View {
                                     Text(set.name)
                                         .font(.headline)
                                         .lineLimit(1)
-                                    HStack(spacing: 10) {
+                                    HStack(spacing: 12) {
                                         Text("全\(set.questions.count)問")
                                         if set.wrongRemaining > 0 {
-                                            Text("間違い残り \(set.wrongRemaining)問")
+                                            Label("間違い残り \(set.wrongRemaining)問",
+                                                  systemImage: "arrow.counterclockwise")
                                                 .foregroundStyle(Theme.accent)
                                         }
                                         if set.starredCount > 0 {
-                                            Text("スター \(set.starredCount)問")
-                                                .foregroundStyle(.secondary)
+                                            Label("\(set.starredCount)問", systemImage: "star.fill")
+                                                .foregroundStyle(Theme.star)
                                         }
                                     }
-                                    .font(.caption)
+                                    .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 }
                             }
                             .tag(set.id)
+                            .swipeActions(edge: .leading) {
+                                if let savedSession, savedSession.setID == set.id {
+                                    Button {
+                                        path = [set.id]
+                                    } label: {
+                                        Label("続きから", systemImage: "play.fill")
+                                    }
+                                    .tint(Theme.accent)
+                                }
+                            }
                             .contextMenu {
                                 Button {
                                     renameText = set.name
@@ -176,6 +193,7 @@ struct SeigoRootView: View {
                     }
                 }
             }
+            .ledgerBackground()
             .environment(\.editMode, $editMode)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -296,18 +314,7 @@ struct SeigoRootView: View {
                 Text("\(pendingRestore?.setCount ?? 0)件の問題集が見つかりました。同じ問題集がすでにある場合は、成績ごとバックアップの内容で上書きされます。")
             }
             .overlay {
-                if isImporting {
-                    ZStack {
-                        Color.black.opacity(0.2).ignoresSafeArea()
-                        VStack(spacing: 12) {
-                            ProgressView()
-                            Text("読み込み中…")
-                                .font(.callout)
-                        }
-                        .padding(24)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    }
-                }
+                if isImporting { LoadingOverlay(text: "読み込み中…") }
             }
             .alert("読み込めませんでした", isPresented: Binding(
                 get: { importError != nil },
@@ -356,6 +363,7 @@ struct SeigoRootView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .ledgerBackground()
             .navigationTitle("新しい問題集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -391,6 +399,7 @@ struct SeigoRootView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .ledgerBackground()
             .navigationTitle("名前を変更")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -437,10 +446,9 @@ struct SeigoRootView: View {
                     }
                 } header: {
                     Text("「\(source.name)」（\(source.questions.count)問）と合わせる相手")
-                } footer: {
-                    Text("合わせると合計 \(source.questions.count) 問＋相手の問題数の、新しい問題集ができます。")
                 }
             }
+            .ledgerBackground()
             .navigationTitle("問題集を合わせる")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

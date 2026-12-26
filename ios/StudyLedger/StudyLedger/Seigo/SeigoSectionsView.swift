@@ -167,7 +167,7 @@ struct SectionListView: View {
                                     } label: {
                                         HStack {
                                             Image(systemName: checked.contains(name) ? "checkmark.circle.fill" : "circle")
-                                                .foregroundStyle(checked.contains(name) ? Color.accentColor : Color.secondary)
+                                                .foregroundStyle(checked.contains(name) ? Theme.accent : Color.secondary)
                                             Text(name)
                                                 .foregroundStyle(.primary)
                                             Spacer()
@@ -180,6 +180,7 @@ struct SectionListView: View {
                                         Text(name)
                                         Spacer()
                                         Text("\(questionCount(for: name, in: set))問")
+                                            .font(.subheadline.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                     }
                                     .swipeActions(edge: .trailing) {
@@ -194,7 +195,7 @@ struct SectionListView: View {
                                         } label: {
                                             Label("名前変更", systemImage: "pencil")
                                         }
-                                        .tint(.blue)
+                                        .tint(Theme.accent)
                                     }
                                 }
                             }
@@ -207,7 +208,7 @@ struct SectionListView: View {
                                 } label: {
                                     HStack {
                                         Image(systemName: includeUnassigned ? "checkmark.circle.fill" : "circle")
-                                            .foregroundStyle(includeUnassigned ? Color.accentColor : Color.secondary)
+                                            .foregroundStyle(includeUnassigned ? Theme.accent : Color.secondary)
                                         Text("未分類")
                                             .foregroundStyle(.primary)
                                         Spacer()
@@ -229,7 +230,7 @@ struct SectionListView: View {
 
                     if !selecting {
                         Section {
-                            Text("問題をセクションへ振り分けるには、「問題一覧・編集」で問題を開き、セクションを選んでください。セクションを削除しても問題は消えず、未分類に戻ります。右上の「リスト作成」から、セクションを選んで新しい問題集を作ることもできます。")
+                            Text("振り分けは「問題一覧・編集」から。削除しても問題は未分類に戻るだけです。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -239,6 +240,7 @@ struct SectionListView: View {
                 ContentUnavailableView("問題集が見つかりません", systemImage: "questionmark.folder")
             }
         }
+        .ledgerBackground()
         .navigationTitle("セクションを管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -287,6 +289,7 @@ struct SectionListView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .ledgerBackground()
                 .navigationTitle("新しいリストを作成")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

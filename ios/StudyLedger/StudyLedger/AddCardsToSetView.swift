@@ -17,7 +17,7 @@ struct AddCardsToSetView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("カード\(miningStore.cards.count)枚を、セクション「\(miningStore.section)」として追加します。意味が空欄のカードもそのまま入ります。")
+                    Text("カード\(miningStore.cards.count)枚 ・ セクション「\(miningStore.section)」")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -63,10 +63,11 @@ struct AddCardsToSetView: View {
                     Section {
                         Text(errorText)
                             .font(.subheadline)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.accent)
                     }
                 }
             }
+            .ledgerBackground()
             .navigationTitle("カードを問題集に追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

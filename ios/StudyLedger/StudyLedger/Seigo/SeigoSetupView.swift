@@ -188,6 +188,14 @@ struct SetupView: View {
         return qs
     }
 
+    private func metric(value: String, label: String, tint: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(tint)
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         Group {
             if let set {
@@ -201,22 +209,21 @@ struct SetupView: View {
                     }
 
                     Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(set.name).font(.headline)
-                            Text(set.questions.isEmpty ? "全0問" : "全\(set.questions.count)問（No.\(set.minNumber)〜\(set.maxNumber)）")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if set.wrongRemaining > 0 {
-                                Text("間違い残り \(set.wrongRemaining)問")
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                            }
-                            if set.starredCount > 0 {
-                                Text("スター \(set.starredCount)問")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: Theme.spaceS) {
+                            Text(set.name).font(.title3.weight(.semibold))
+                            HStack(spacing: Theme.spaceL) {
+                                metric(value: "\(set.questions.count)", label: set.questions.isEmpty ? "問" : "問 ・ No.\(set.minNumber)〜\(set.maxNumber)")
+                                if set.wrongRemaining > 0 {
+                                    metric(value: "\(set.wrongRemaining)", label: "間違い残り",
+                                           tint: Theme.accent)
+                                }
+                                if set.starredCount > 0 {
+                                    metric(value: "\(set.starredCount)", label: "スター",
+                                           tint: Theme.star)
+                                }
                             }
                         }
+                        .padding(.vertical, Theme.spaceS)
                     }
 
                     if set.questions.isEmpty {
@@ -237,14 +244,16 @@ struct SetupView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label("前回の続きがあります", systemImage: "play.circle")
                                     .font(.headline)
-                                Text("\(saved.numbers.count)問中 \(saved.results.count)問回答済み ・ \(resumeIndex(saved) + 1)問目から再開できます")
-                                    .font(.caption)
+                                Text("\(saved.numbers.count)問中 \(saved.results.count)問回答済み ・ \(resumeIndex(saved) + 1)問目から")
+                                    .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
+                                ProgressTrack(fraction: Double(saved.results.count)
+                                              / Double(max(saved.numbers.count, 1)))
                                 HStack(spacing: 10) {
                                     Button("続きから再開") {
                                         startResume = true
                                     }
-                                    .buttonStyle(.borderedProminent)
+                                    .primaryButton()
                                     Button("破棄する", role: .destructive) {
                                         QuizSessionStore.clear()
                                         savedSession = nil
@@ -449,6 +458,7 @@ struct SetupView: View {
                         }
                     }
                 }
+                .ledgerBackground()
                 .listSectionSpacing(.compact)
                 .onAppear {
                     if !didInitRange {
@@ -476,18 +486,17 @@ struct SetupView: View {
                                 startQuiz = true
                             }
                         } label: {
-                            Text("スタート（\(selectedQuestions.count)問）")
+                            Label("スタート（\(selectedQuestions.count)問）", systemImage: "play.fill")
                                 .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, minHeight: 52)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryButton()
                         .disabled(selectedQuestions.isEmpty)
                         .padding()
                         .background(.bar)
                     }
                 }
-                .animation(.easeInOut(duration: 0.25), value: screenMode)
+                .animation(Theme.spring, value: screenMode)
                 .navigationDestination(isPresented: $startQuiz) {
                     QuizView(store: store, setID: setID, questions: selectedQuestions)
                 }
@@ -554,12 +563,12 @@ struct ScopedQuestionListView: View {
                                         Text(sc > 0 ? "+\(sc)" : "\(sc)")
                                             .font(.caption2)
                                             .fontWeight(.semibold)
-                                            .foregroundStyle(sc > 0 ? Color.green : (sc < 0 ? Color.red : Color.secondary))
+                                            .foregroundStyle(sc > 0 ? Theme.correct : (sc < 0 ? Theme.accent : Color.secondary))
                                     }
                                     if q.starred {
                                         Image(systemName: "star.fill")
                                             .font(.caption2)
-                                            .foregroundStyle(.yellow)
+                                            .foregroundStyle(Theme.star)
                                     }
                                     if let sec = q.section, !sec.isEmpty {
                                         Text(sec)
@@ -585,6 +594,7 @@ struct ScopedQuestionListView: View {
                 }
             }
         }
+        .ledgerBackground()
         .searchable(text: $searchText, prompt: "単語・意味・解説で検索")
         .navigationTitle("対象の問題一覧")
         .navigationBarTitleDisplayMode(.inline)

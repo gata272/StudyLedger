@@ -5,6 +5,12 @@ import UIKit
 /// 紙色の背景、墨色の文字、強い色は朱色1色のみ。余白は 8 / 16 / 24。
 enum Theme {
     static let accent = Color(red: 0.780, green: 0.243, blue: 0.114) // 朱色
+    /// 正誤だけに使う意味色。不正解は朱色（accent）と同一にして色数を増やさない。
+    static let correct = Color(red: 0.145, green: 0.478, blue: 0.290)
+    static let star = Color(red: 0.780, green: 0.553, blue: 0.102)
+    static let radius: CGFloat = 16
+    static let radiusS: CGFloat = 12
+    static let spring = Animation.spring(response: 0.35, dampingFraction: 1.0)
 
     static let spaceS: CGFloat = 8
     static let spaceM: CGFloat = 16
@@ -79,12 +85,77 @@ struct PressableButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : Theme.spring, value: configuration.isPressed)
     }
 }
 
 extension View {
     func pressable() -> some View { buttonStyle(PressableButtonStyle()) }
+}
+
+
+// MARK: - 共通部品
+
+extension View {
+    /// 一覧・フォームの地を紙色にそろえる。行は白い面のまま残し、影は使わない。
+    func ledgerBackground() -> some View {
+        scrollContentBackground(.hidden).background(Theme.pageBackground)
+    }
+    /// 静かな面（カード）。細い境界線だけで区切る。
+    func ledgerSurface(radius: CGFloat = Theme.radius) -> some View {
+        background(Theme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Theme.line, lineWidth: 1))
+    }
+}
+
+/// 進捗の細い線。割合だけを示し、装飾はしない。
+struct ProgressTrack: View {
+    var fraction: Double
+    var tint: Color = Theme.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(tint)
+                    .frame(width: geo.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .animation(reduceMotion ? nil : Theme.spring, value: fraction)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 成績の値（+n / -n）。正は緑、負は朱、0は控えめに。
+struct ScoreMark: View {
+    let score: Int
+    var body: some View {
+        Text(score > 0 ? "+\(score)" : "\(score)")
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(score > 0 ? Theme.correct
+                             : score < 0 ? Theme.accent : Color.secondary)
+    }
+}
+
+/// 読み込み中の表示。素材はこの浮遊面だけに使う。
+struct LoadingOverlay: View {
+    let text: String
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.18).ignoresSafeArea()
+            VStack(spacing: Theme.spaceS) {
+                ProgressView().tint(Theme.accent)
+                Text(text).font(.callout)
+            }
+            .padding(Theme.spaceL)
+            .background(.regularMaterial,
+                        in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
+    }
 }

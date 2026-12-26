@@ -14,6 +14,10 @@ struct QuizView: View {
     @State private var starredNumbers: Set<Int>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 正誤の触覚は判定の瞬間だけ。skip・答え表示だけでは鳴らさない。
+    @State private var feedbackTrigger = 0
+    @State private var feedbackCorrect = true
 
     /// 片手モード: オフ / 右側 / 左側。出題の途中でも切り替えられる
     private enum HandMode: String {
@@ -60,6 +64,8 @@ struct QuizView: View {
                 ContentUnavailableView("問題がありません", systemImage: "questionmark.circle")
             }
         }
+        .background(Theme.pageBackground)
+        .sensoryFeedback(feedbackCorrect ? .success : .error, trigger: feedbackTrigger)
         .navigationTitle(setName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -106,28 +112,26 @@ struct QuizView: View {
     private func quizView(_ q: Question) -> some View {
         let mode = answerMode(for: q)
         return VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: Theme.spaceS) {
                 Text("No.\(q.number)")
-                    .font(.headline)
-                Text(scoreText(currentScore(for: q)))
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(scoreColor(currentScore(for: q)))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                ScoreMark(score: currentScore(for: q))
                 Spacer()
                 handModeMenu
                 Text("\(index + 1) / \(session.count)")
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal)
-            .padding(.top, 8)
+            .padding(.horizontal, Theme.spaceM)
+            .padding(.top, Theme.spaceS)
 
-            ProgressView(value: Double(results.count), total: Double(max(session.count, 1)))
-                .padding(.horizontal)
-                .padding(.vertical, 6)
+            ProgressTrack(fraction: Double(results.count) / Double(max(session.count, 1)))
+                .padding(.horizontal, Theme.spaceM)
+                .padding(.vertical, Theme.spaceS)
 
             if handMode == .off {
                 ScrollView {
-                    questionContent(q)
+                    questionContent(q, mode: mode)
                 }
                 bottomBar(q, mode: mode)
             } else {
@@ -136,7 +140,7 @@ struct QuizView: View {
                         sideColumn(q, mode: mode)
                     }
                     ScrollView {
-                        questionContent(q)
+                        questionContent(q, mode: mode)
                     }
                     if handMode == .right {
                         sideColumn(q, mode: mode)
@@ -160,35 +164,56 @@ struct QuizView: View {
         )
     }
 
-    /// 問題文と（回答後の）答え・解説の表示部分。通常モードと片手モードで共用する
-    private func questionContent(_ q: Question) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+    /// 問題文と（回答後の）答え・解説の表示部分。通常モードと片手モードで共用する。
+    /// 答えを見る形式では、カード自体のタップでも答えを開ける（下のボタンまで指を運ばない）。
+    private func questionContent(_ q: Question, mode: AnswerMode) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spaceM) {
             Text(q.front)
-                .font(.body)
+                .font(.system(.title3, design: .serif).weight(.medium))
+                .lineSpacing(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
 
             if graded {
                 Divider()
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.spaceS) {
                     if let ok = currentCorrect {
-                        Label(ok ? "正解！" : "不正解", systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        Label(ok ? "正解" : "不正解",
+                              systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.headline)
-                            .foregroundStyle(ok ? Color.green : Color.red)
-                        Text("正解：\(q.back)")
-                            .font(.headline)
+                            .foregroundStyle(ok ? Theme.correct : Theme.accent)
+                            .symbolEffect(.bounce, value: ok)
+                        Text(q.back)
+                            .font(.title3.weight(.semibold))
                     } else {
-                        Text("答え：\(q.back)")
-                            .font(.headline)
+                        Text(q.back)
+                            .font(.title3.weight(.semibold))
                     }
                     if !q.explanation.isEmpty {
                         Text(q.explanation)
                             .font(.callout)
+                            .lineSpacing(4)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(reduceMotion ? .opacity
+                            : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding()
+        .padding(Theme.spaceL)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ledgerSurface()
+        .padding(Theme.spaceM)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if case .reveal(_) = mode, !graded {
+                withAnimation(reduceMotion ? nil : Theme.spring) { graded = true }
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.spring, value: graded)
+        .animation(reduceMotion ? nil : Theme.spring, value: index)
     }
 
     @ViewBuilder
@@ -213,29 +238,29 @@ struct QuizView: View {
                     } label: {
                         Text(index + 1 < session.count ? "次の問題へ" : "結果を見る")
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 10)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                 } else {
                     Button {
                         skipAndReveal()
                     } label: {
                         Text("スキップ")
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
                 }
             case .reveal:
                 if !graded {
                     Button {
-                        graded = true
+                        withAnimation(reduceMotion ? nil : Theme.spring) { graded = true }
                     } label: {
                         Text("答えと解説を見る")
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 10)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                 } else {
                     HStack(spacing: 10) {
                         Button {
@@ -243,17 +268,17 @@ struct QuizView: View {
                         } label: {
                             Text("不正解")
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
-                        .tint(.red)
+                        .tint(Theme.accent)
 
                         Button {
                             skip()
                         } label: {
                             Text("スキップ")
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 10)
                         }
                         .buttonStyle(.bordered)
 
@@ -262,10 +287,10 @@ struct QuizView: View {
                         } label: {
                             Text("正解")
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 10)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.green)
+                        .tint(Theme.correct)
                     }
                 }
             }
@@ -277,31 +302,36 @@ struct QuizView: View {
     private func optionButton(_ opt: String, correct: String, question: Question) -> some View {
         let isCorrect = opt == correct
         let isPicked = opt == picked
-        var bg: Color = Color(.secondarySystemBackground)
-        var fg: Color = .primary
-        if graded {
-            if isCorrect {
-                bg = .green
-                fg = .white
-            } else if isPicked {
-                bg = .red
-                fg = .white
-            }
-        }
+        let fill: Color = graded && isCorrect ? Theme.correct
+            : graded && isPicked ? Theme.accent : Theme.cardBackground
+        let fg: Color = graded && (isCorrect || isPicked) ? .white : .primary
         return Button {
             if !graded {
                 pick(opt, correct: correct, question: question)
             }
         } label: {
-            Text(opt)
-                .font(.title2)
-                .fontWeight(.semibold)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(bg, in: RoundedRectangle(cornerRadius: 12))
-                .foregroundStyle(fg)
+            HStack(spacing: 6) {
+                Text(opt)
+                    .font(.title2.weight(.semibold))
+                if graded && isCorrect {
+                    Image(systemName: "checkmark").font(.headline.weight(.bold))
+                } else if graded && isPicked {
+                    Image(systemName: "xmark").font(.headline.weight(.bold))
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(fill, in: RoundedRectangle(cornerRadius: Theme.radiusS, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusS, style: .continuous)
+                .strokeBorder(graded && (isCorrect || isPicked) ? Color.clear : Theme.line,
+                              lineWidth: 1))
+            .foregroundStyle(fg)
+            .opacity(graded && !isCorrect && !isPicked ? 0.45 : 1)
         }
+        .pressable()
         .disabled(graded)
+        .animation(reduceMotion ? nil : Theme.spring, value: graded)
+        .accessibilityLabel(graded && isCorrect ? "\(opt)、正解"
+                            : graded && isPicked ? "\(opt)、あなたの回答、不正解" : opt)
     }
 
     /// 片手モードの切り替えメニュー（ヘッダーに常駐し、出題中でも変更できる）
@@ -340,6 +370,8 @@ struct QuizView: View {
                 Text(handMode == .off ? "片手" : (handMode == .right ? "右側" : "左側"))
             }
             .font(.subheadline)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
     }
 
@@ -349,9 +381,9 @@ struct QuizView: View {
         } label: {
             Image(systemName: starredNumbers.contains(q.number) ? "star.fill" : "star")
                 .font(compact ? .title3 : .title2)
-                .foregroundStyle(starredNumbers.contains(q.number) ? Color.yellow : .secondary)
+                .foregroundStyle(starredNumbers.contains(q.number) ? Theme.star : .secondary)
                 .symbolEffect(.bounce, value: starredNumbers.contains(q.number))
-                .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -385,20 +417,20 @@ struct QuizView: View {
                     } label: {
                         Text("スキップ")
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
                 }
             case .reveal:
                 if !graded {
                     Button {
-                        graded = true
+                        withAnimation(reduceMotion ? nil : Theme.spring) { graded = true }
                     } label: {
                         Text("答えと解説を見る")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                 } else {
                     Button {
                         selfGrade(true, question: q)
@@ -408,7 +440,7 @@ struct QuizView: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.green)
+                    .tint(Theme.correct)
 
                     Button {
                         skip()
@@ -427,7 +459,7 @@ struct QuizView: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.red)
+                    .tint(Theme.accent)
                 }
             }
 
@@ -435,7 +467,7 @@ struct QuizView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
-        .frame(width: 116)
+        .frame(width: 124)
         .background(.bar)
     }
 
@@ -448,7 +480,7 @@ struct QuizView: View {
                 .padding(.vertical, 10)
                 .multilineTextAlignment(.center)
         }
-        .buttonStyle(.borderedProminent)
+        .primaryButton()
     }
 
     // MARK: - 判定と進行
@@ -456,16 +488,6 @@ struct QuizView: View {
     /// その問題の現在の値（成績データから読む。回答すると即座に増減する）
     private func currentScore(for q: Question) -> Int {
         store.sets.first { $0.id == setID }?.stats[q.number]?.score ?? 0
-    }
-
-    private func scoreText(_ v: Int) -> String {
-        v > 0 ? "+\(v)" : "\(v)"
-    }
-
-    private func scoreColor(_ v: Int) -> Color {
-        if v > 0 { return .green }
-        if v < 0 { return .red }
-        return .secondary
     }
 
     private func toggleStar(_ q: Question) {
@@ -482,13 +504,17 @@ struct QuizView: View {
         picked = opt
         let ok = opt == correct
         currentCorrect = ok
-        graded = true
+        feedbackCorrect = ok
+        feedbackTrigger += 1
+        withAnimation(reduceMotion ? nil : Theme.spring) { graded = true }
         results[question.number] = ok
         store.recordResult(setID: setID, questionNumber: question.number, correct: ok)
     }
 
     private func selfGrade(_ ok: Bool, question: Question) {
         currentCorrect = ok
+        feedbackCorrect = ok
+        feedbackTrigger += 1
         results[question.number] = ok
         store.recordResult(setID: setID, questionNumber: question.number, correct: ok)
         next()
@@ -533,17 +559,27 @@ struct QuizView: View {
         let wrong = session.filter { results[$0.number] == false }
         return List {
             Section {
-                VStack(spacing: 6) {
-                    Text("\(correctCount) / \(total) 問正解")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                    if total > 0 {
-                        Text("正答率 \(Int(Double(correctCount) / Double(total) * 100))%")
-                            .foregroundStyle(.secondary)
+                VStack(spacing: Theme.spaceM) {
+                    ZStack {
+                        Circle().stroke(Color.primary.opacity(0.08), lineWidth: 8)
+                        Circle()
+                            .trim(from: 0, to: total > 0 ? Double(correctCount) / Double(total) : 0)
+                            .stroke(Theme.correct, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 2) {
+                            Text(total > 0 ? "\(Int(Double(correctCount) / Double(total) * 100))%" : "—")
+                                .font(.title.weight(.bold).monospacedDigit())
+                            Text("\(correctCount) / \(total) 問正解")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .frame(width: 132, height: 132)
+                    .accessibilityElement(children: .combine)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, Theme.spaceS)
+                .listRowBackground(Color.clear)
             }
 
             if !wrong.isEmpty {
@@ -557,14 +593,14 @@ struct QuizView: View {
                                 if starredNumbers.contains(q.number) {
                                     Image(systemName: "star.fill")
                                         .font(.caption2)
-                                        .foregroundStyle(.yellow)
+                                        .foregroundStyle(Theme.star)
                                 }
                             }
                             Text(q.front)
                                 .lineLimit(2)
                             Text("正解：\(q.back)")
                                 .font(.callout)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Theme.accent)
                         }
                     }
                 }
@@ -572,13 +608,20 @@ struct QuizView: View {
 
             Section {
                 if !wrong.isEmpty {
-                    Button("間違えた問題だけもう一度") {
+                    Button {
                         retryWrong(wrong)
+                    } label: {
+                        Label("間違えた問題だけもう一度", systemImage: "arrow.counterclockwise")
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    .primaryButton()
+                    .listRowBackground(Color.clear)
                 }
                 Button("終わる") { dismiss() }
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
+        .ledgerBackground()
     }
 
     private func retryWrong(_ wrong: [Question]) {

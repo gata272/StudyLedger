@@ -29,31 +29,31 @@ struct StatsView: View {
             List {
                 Section {
                     Toggle("統計を取る", isOn: $statsEnabled)
-                    Text("オンにすると、問題を解いた数が日ごとに記録されます。オフの間は記録されません。")
+                    Text("解いた数を日ごとに記録します。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 if daily.isEmpty {
                     Section {
-                        Text(statsEnabled ? "まだ記録がありません。問題を解くと、ここに日ごとの記録が出ます。" : "統計はオフです。オンにすると、その日から記録が始まります。")
+                        Text(statsEnabled ? "まだ記録がありません。問題を解くと記録されます。" : "統計はオフです。")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                 } else {
                     Section("合計") {
-                        HStack {
-                            Text("解いた問題数")
+                        HStack(spacing: Theme.spaceL) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(totalAnswered)").font(.title2.weight(.semibold).monospacedDigit())
+                                Text("解いた問題数").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(daily.count)").font(.title2.weight(.semibold).monospacedDigit())
+                                Text("記録した日数").font(.caption2).foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            Text("\(totalAnswered)問")
-                                .font(.headline)
                         }
-                        HStack {
-                            Text("記録した日数")
-                            Spacer()
-                            Text("\(daily.count)日")
-                                .font(.headline)
-                        }
+                        .padding(.vertical, Theme.spaceS)
                     }
 
                     Section("グラフ（直近14日）") {
@@ -63,7 +63,7 @@ struct StatsView: View {
                                     x: .value("日付", date(fromKey: item.key) ?? Date()),
                                     y: .value("問題数", item.stat.answered)
                                 )
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Theme.accent)
                             }
                         }
                         .chartXAxis {
@@ -81,6 +81,7 @@ struct StatsView: View {
                     }
                 }
             }
+            .ledgerBackground()
             .navigationTitle("統計")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -98,21 +99,13 @@ struct StatsView: View {
                 Text("\(stat.answered)問")
                     .font(.headline)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.secondary.opacity(0.15))
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.accentColor)
-                        .frame(width: maxAnswered > 0 ? geo.size.width * CGFloat(stat.answered) / CGFloat(maxAnswered) : 0)
-                }
-            }
-            .frame(height: 6)
+            ProgressTrack(fraction: maxAnswered > 0
+                          ? Double(stat.answered) / Double(maxAnswered) : 0)
             HStack(spacing: 12) {
                 Text("正解 \(stat.correct)")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.correct)
                 Text("不正解 \(stat.wrong)")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.accent)
                 if stat.answered > 0 {
                     Text("正答率 \(Int(Double(stat.correct) / Double(stat.answered) * 100))%")
                         .foregroundStyle(.secondary)
